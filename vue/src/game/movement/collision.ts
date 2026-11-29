@@ -1,7 +1,7 @@
-import { canTraverseTerrain } from './terrain';
-import type { Building, Entity, Unit } from './entities';
-import { getTerrainAt } from './terrain';
-import { buildingFootprintsOverlap, distanceFromBuildingFootprint } from './buildings';
+import { canTraverseTerrain } from '../map/terrain';
+import type { Building, Entity, Unit } from '../entities/entities';
+import { getTerrainAt } from '../map/terrain';
+import { buildingFootprintsOverlap, distanceFromBuildingFootprint } from '../entities/buildings';
 
 const UNIT_SEPARATION = 0.8;
 const UNIT_BUILDING_SEPARATION = 0.8;

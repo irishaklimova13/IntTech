@@ -1,5 +1,5 @@
-import type { TerrainType } from './entities';
-import type { Point } from './pathfinding';
+import type { TerrainType } from '../entities/entities';
+import type { Point } from '../movement/pathfinding';
 
 export const MAP_RADIUS = 12;
 export const RIVER_BRIDGES = [-6, 6];

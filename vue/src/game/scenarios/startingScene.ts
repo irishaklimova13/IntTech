@@ -1,5 +1,5 @@
-import { createBuilding, createUnit, type Entity } from './entities';
-import { WEAPONS, type WeaponType } from './weapons';
+import { createBuilding, createUnit, type Entity } from '../entities/entities';
+import { WEAPONS, type WeaponType } from '../combat/weapons';
 
 /** Camps are related by a half-turn, just like the river and its bridges. */
 export function createStartingEntities(): Entity[] {

@@ -1,10 +1,10 @@
 import type { Module } from 'vuex';
-import type { WeaponType } from '../game/weapons';
-import type { Entity } from '../game/entities';
-import { advanceFrame } from '../game/frame';
-import { createUnitActions, type UnitEffects } from '../game/unitActions';
-import { createCombatVisuals, type CombatVisual } from '../game/combatVisuals';
-import { getMapTiles, type MapTile } from '../game/terrain';
+import type { WeaponType } from '../game/combat/weapons';
+import type { Entity } from '../game/entities/entities';
+import { advanceFrame } from '../game/core/frame';
+import { createUnitActions, type UnitEffects } from '../game/combat/unitActions';
+import { createCombatVisuals, type CombatVisual } from '../game/combat/combatVisuals';
+import { getMapTiles, type MapTile } from '../game/map/terrain';
 
 export type GameEventPayload =
   | { type: 'ENTITY_ADDED'; entity: Entity }

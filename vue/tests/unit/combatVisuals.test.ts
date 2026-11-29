@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCombatVisuals, type CombatVisual } from './combatVisuals';
-import { createUnitActions } from './unitActions';
-import { createUnit } from './entities';
+import { createCombatVisuals, type CombatVisual } from '../../src/game/combat/combatVisuals';
+import { createUnitActions } from '../../src/game/combat/unitActions';
+import { createUnit } from '../../src/game/entities/entities';
 
 test('blood and remains persist for 15 seconds and are then removed', () => {
   const items: CombatVisual[] = [];

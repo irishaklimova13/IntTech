@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { movementSpeed, createBuilding, createUnit as createDefaultUnit, type Entity } from './entities';
-import { PRODUCER_LIMIT, producerCount, buildingContains, createUnitActions as createRandomActions, type UnitEffects, spawnFromBuilding } from './unitActions';
-import type { CombatVisualEvent } from './combatVisuals';
+import { movementSpeed, createBuilding, createUnit as createDefaultUnit, type Entity } from '../../src/game/entities/entities';
+import { PRODUCER_LIMIT, producerCount, buildingContains, createUnitActions as createRandomActions, type UnitEffects, spawnFromBuilding } from '../../src/game/combat/unitActions';
+import type { CombatVisualEvent } from '../../src/game/combat/combatVisuals';
 const createUnitActions = (entities: Entity[], effects: Record<string, UnitEffects>, onVisual?: (event: CombatVisualEvent) => void) => createRandomActions(entities, effects, onVisual, () => 1);
 
 const createUnit = (...args: Parameters<typeof createDefaultUnit>) => { const unit = createDefaultUnit(...args); unit.attackDamage = 20; unit.strength = 20; unit.hp = unit.maxHp = 100; unit.weapon = 'spear'; unit.attackRange = 1.2; return unit; };
 
-import { getTerrainAt } from './terrain';
+import { getTerrainAt } from '../../src/game/map/terrain';
 
 test('spawn inherits producer identity and respects terrain and occupancy', () => {
   const building = createBuilding(0, -2, 'blue');

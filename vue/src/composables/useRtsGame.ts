@@ -1,18 +1,18 @@
-import { canTraverseTerrain } from './terrain';
+import { canTraverseTerrain } from '../game/map/terrain';
 import { computed, ref } from 'vue';
 import { useStore, type Store } from 'vuex';
-import { isoToWorld, worldToIso, type Vec2 } from './iso';
-import { PRODUCER_LIMIT, producerCount, isEnemy } from './unitActions';
-import { createBuilding, createUnit, type Entity, type Unit, type Building } from './entities';
-import { findPath } from './pathfinding';
-import { findNearestTerrainTile, getTerrainAt, isInsideMap, MAP_RADIUS } from './terrain';
+import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
+import { PRODUCER_LIMIT, producerCount, isEnemy } from '../game/combat/unitActions';
+import { createBuilding, createUnit, type Entity, type Unit, type Building } from '../game/entities/entities';
+import { findPath } from '../game/movement/pathfinding';
+import { findNearestTerrainTile, getTerrainAt, isInsideMap, MAP_RADIUS } from '../game/map/terrain';
 import type { GameState, GameEventPayload } from '../store/game';
-import { buildingOccupiesTile, distanceFromBuildingFootprint } from './buildings';
-import type { BuildingType } from './entities';
+import { buildingOccupiesTile, distanceFromBuildingFootprint } from '../game/entities/buildings';
+import type { BuildingType } from '../game/entities/entities';
 
-import { passengersOf, BOAT_CAPACITY } from './transports';
-import type { WeaponType } from './weapons';
-import { createStartingEntities } from './startingScene';
+import { passengersOf, BOAT_CAPACITY } from '../game/movement/transports';
+import type { WeaponType } from '../game/combat/weapons';
+import { createStartingEntities } from '../game/scenarios/startingScene';
 
 export const useRtsGame = (random: () => number = Math.random, suppliedStore?: Store<any>) => {
   const store = suppliedStore ?? useStore();

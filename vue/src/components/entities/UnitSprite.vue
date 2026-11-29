@@ -68,8 +68,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { UnitPose } from '../game/unitPresentation';
-import { rangedWeapon, type WeaponType } from '../game/weapons';
+import type { UnitPose } from '../../game/presentation/unitPresentation';
+import { rangedWeapon, type WeaponType } from '../../game/combat/weapons';
 const props = defineProps<{ color: string; isMoving: boolean; isSelected: boolean; movementType?: 'land' | 'water'; weapon?: WeaponType; pose?: UnitPose; healthRatio?: number; holding?: boolean; ultimate?: boolean; healing?: boolean; facingLeft?: boolean; hit?: boolean; rest?: boolean; strike?: boolean }>();
 const moving = computed(() => !!props.pose?.moving && !props.healing);
 const phase = computed(() => props.pose?.phase ?? 0);

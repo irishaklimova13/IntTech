@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { createStore } from 'vuex';
-import gameModule from '../store/game';
-import { useRtsGame } from './useRtsGame';
-import { createBuilding, createUnit, type Unit } from './entities';
-import { buildingContains, createUnitActions } from './unitActions';
-import { canTraverseTerrain, getMapTiles, getTerrainAt } from './terrain';
-import { LAND_WEAPONS, WEAPONS } from './weapons';
+import gameModule from '../../src/store/game';
+import { useRtsGame } from '../../src/composables/useRtsGame';
+import { createBuilding, createUnit, type Unit } from '../../src/game/entities/entities';
+import { buildingContains, createUnitActions } from '../../src/game/combat/unitActions';
+import { canTraverseTerrain, getMapTiles, getTerrainAt } from '../../src/game/map/terrain';
+import { LAND_WEAPONS, WEAPONS } from '../../src/game/combat/weapons';
 
 test('attackers reserve distinct melee positions and release them on cancellation', () => {
   const target = createUnit(0, -6, 'red');

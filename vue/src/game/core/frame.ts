@@ -1,17 +1,17 @@
-import { canTraverseTerrain } from './terrain';
-import type { Building, Entity, ICommand, Unit } from './entities';
-import { requestBoard, disembark, updateTransports } from './transports';
-import { findNearestTerrainTile } from './terrain';
-import { updateUnitPose } from './unitPresentation';
-import type { GameEvent } from '../store/game';
-import { findPath } from './pathfinding';
-import { buildingFootprintsOverlap, buildingOccupiesTile, distanceFromBuildingFootprint } from './buildings';
-import { getTerrainAt, isInsideMap } from './terrain';
-import { movementSpeed, restoreEntityCharacteristics } from './entities';
-import { spawnFromBuilding, type createUnitActions } from './unitActions';
+import { canTraverseTerrain } from '../map/terrain';
+import type { Building, Entity, ICommand, Unit } from '../entities/entities';
+import { requestBoard, disembark, updateTransports } from '../movement/transports';
+import { findNearestTerrainTile } from '../map/terrain';
+import { updateUnitPose } from '../presentation/unitPresentation';
+import type { GameEvent } from '../../store/game';
+import { findPath } from '../movement/pathfinding';
+import { buildingFootprintsOverlap, buildingOccupiesTile, distanceFromBuildingFootprint } from '../entities/buildings';
+import { getTerrainAt, isInsideMap } from '../map/terrain';
+import { movementSpeed, restoreEntityCharacteristics } from '../entities/entities';
+import { spawnFromBuilding, type createUnitActions } from '../combat/unitActions';
 type Combat = ReturnType<typeof createUnitActions>;
 
-import { resolveEntityCollisions } from './collision';
+import { resolveEntityCollisions } from '../movement/collision';
 
 const UNIT_SEPARATION = 0.8;
 

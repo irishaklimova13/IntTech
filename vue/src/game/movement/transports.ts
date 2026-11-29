@@ -1,7 +1,7 @@
-import type { Entity, Unit } from './entities';
-import { canTraverseTerrain, getMapTiles } from './terrain';
-import { distanceFromBuildingFootprint } from './buildings';
-import type { createUnitActions } from './unitActions';
+import type { Entity, Unit } from '../entities/entities';
+import { canTraverseTerrain, getMapTiles } from '../map/terrain';
+import { distanceFromBuildingFootprint } from '../entities/buildings';
+import type { createUnitActions } from '../combat/unitActions';
 export const BOAT_CAPACITY = 4;
 export const passengersOf = (entities: Entity[], id: string) => entities.filter((e): e is Unit => e.kind === 'unit' && e.transportId === id && e.hp > 0);
 const friends = (a: Entity, b: Entity) => (a.groupId ?? a.color) === (b.groupId ?? b.color);

@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createUnit, createBuilding, type Entity } from './entities';
-import { updateUnitPose } from './unitPresentation';
-import { LAND_WEAPONS, WEAPONS } from './weapons';
-import { createUnitActions, spawnFromBuilding } from './unitActions';
-import { landscapeDecor, tileColor } from './landscape';
-import { isInsideMap } from './terrain';
-import type { CombatVisualEvent } from './combatVisuals';
+import { createUnit, createBuilding, type Entity } from '../../src/game/entities/entities';
+import { updateUnitPose } from '../../src/game/presentation/unitPresentation';
+import { LAND_WEAPONS, WEAPONS } from '../../src/game/combat/weapons';
+import { createUnitActions, spawnFromBuilding } from '../../src/game/combat/unitActions';
+import { landscapeDecor, tileColor } from '../../src/game/map/landscape';
+import { isInsideMap } from '../../src/game/map/terrain';
+import type { CombatVisualEvent } from '../../src/game/combat/combatVisuals';
 
 test('blocked units do not walk in place, direction persists after stopping', () => {
   const unit = createUnit(0, -6);

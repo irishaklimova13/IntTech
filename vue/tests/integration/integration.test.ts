@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from 'vuex';
-import gameModule, { type GameEventPayload, type GameState } from '../store/game';
-import { createBuilding, createUnit, type Entity } from './entities';
-import { distanceFromBuildingFootprint } from './buildings';
+import gameModule, { type GameEventPayload, type GameState } from '../../src/store/game';
+import { createBuilding, createUnit, type Entity } from '../../src/game/entities/entities';
+import { distanceFromBuildingFootprint } from '../../src/game/entities/buildings';
 
 function setup(entities: Entity[]) {
   const store = createStore({ modules: { game: gameModule } });

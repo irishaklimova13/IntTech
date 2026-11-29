@@ -170,18 +170,18 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { useRtsGame } from '../game/useRtsGame';
-import { worldToIso, TILE_H, TILE_W } from '../game/iso';
-import type { Unit } from '../game/entities';
-import { WEAPONS, LAND_WEAPONS } from '../game/weapons';
-import { isBridgeTile } from '../game/terrain';
-import { tileColor, landscapeDecor } from '../game/landscape';
-import LandscapeDecor from '../components/LandscapeDecor.vue';
-import { BUILDING_TYPES } from '../game/buildings';
-import type { BuildingType } from '../game/entities';
-import UnitSprite from '../components/UnitSprite.vue';
-import HouseSprite from '../components/HouseSprite.vue';
-import CombatRemains from '../components/CombatRemains.vue';
+import { useRtsGame } from '../composables/useRtsGame';
+import { worldToIso, TILE_H, TILE_W } from '../game/map/iso';
+import type { Unit } from '../game/entities/entities';
+import { WEAPONS, LAND_WEAPONS } from '../game/combat/weapons';
+import { isBridgeTile } from '../game/map/terrain';
+import { tileColor, landscapeDecor } from '../game/map/landscape';
+import LandscapeDecor from '../components/map/LandscapeDecor.vue';
+import { BUILDING_TYPES } from '../game/entities/buildings';
+import type { BuildingType } from '../game/entities/entities';
+import UnitSprite from '../components/entities/UnitSprite.vue';
+import HouseSprite from '../components/entities/HouseSprite.vue';
+import CombatRemains from '../components/combat/CombatRemains.vue';
 
 const viewportRef = ref<HTMLDivElement | null>(null);
 

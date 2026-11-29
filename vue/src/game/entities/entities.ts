@@ -1,5 +1,5 @@
-import { WEAPONS, defaultWeapon, type WeaponType } from './weapons';
-import type { UnitPose } from './unitPresentation';
+import { WEAPONS, defaultWeapon, type WeaponType } from '../combat/weapons';
+import type { UnitPose } from '../presentation/unitPresentation';
 import { UNIT_CHARACTERISTICS_BY_COLOR } from './unitTypes';
 
 export type TerrainType = 'land' | 'water';

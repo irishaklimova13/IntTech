@@ -1,9 +1,9 @@
-import { canTraverseTerrain } from './terrain';
+import { canTraverseTerrain } from '../map/terrain';
 import { WEAPONS, rangedWeapon, type WeaponType } from './weapons';
-import { createUnit, type Building, type Entity, type Unit } from './entities';
-import { findNearestTerrainTile, getTerrainAt } from './terrain';
-import { findPath, type Point } from './pathfinding';
-import { buildingOccupiesTile, distanceFromBuildingFootprint } from './buildings';
+import { createUnit, type Building, type Entity, type Unit } from '../entities/entities';
+import { findNearestTerrainTile, getTerrainAt } from '../map/terrain';
+import { findPath, type Point } from '../movement/pathfinding';
+import { buildingOccupiesTile, distanceFromBuildingFootprint } from '../entities/buildings';
 import type { CombatVisualEvent } from './combatVisuals';
 
 export const isEnemy = (a: Entity, b: Entity) =>

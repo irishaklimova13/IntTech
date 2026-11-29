@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from 'vuex';
-import gameModule, { type GameState, type GameEventPayload } from '../store/game';
-import { createUnit, createBuilding, type Entity, type Unit } from './entities';
-import { advanceFrame } from './frame';
-import { canTraverseTerrain, getTerrainAt, isBridgeTile, riverCenter } from './terrain';
-import { findPath } from './pathfinding';
-import { requestBoard, disembark, passengersOf, updateTransports } from './transports';
+import gameModule, { type GameState, type GameEventPayload } from '../../src/store/game';
+import { createUnit, createBuilding, type Entity, type Unit } from '../../src/game/entities/entities';
+import { advanceFrame } from '../../src/game/core/frame';
+import { canTraverseTerrain, getTerrainAt, isBridgeTile, riverCenter } from '../../src/game/map/terrain';
+import { findPath } from '../../src/game/movement/pathfinding';
+import { requestBoard, disembark, passengersOf, updateTransports } from '../../src/game/movement/transports';
 
 function harness(entities: Entity[]) {
   const store = createStore({ modules: { game: gameModule } });

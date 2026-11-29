@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createStartingEntities } from './startingScene';
-import { getMapTiles, getTerrainAt, isBridgeTile, canTraverseTerrain } from './terrain';
-import { buildingOccupiesTile, distanceFromBuildingFootprint } from './buildings';
+import { createStartingEntities } from '../../src/game/scenarios/startingScene';
+import { getMapTiles, getTerrainAt, isBridgeTile, canTraverseTerrain } from '../../src/game/map/terrain';
+import { buildingOccupiesTile, distanceFromBuildingFootprint } from '../../src/game/entities/buildings';
 
 test('central river and both crossings are symmetric under a half-turn', () => {
   assert.equal(getTerrainAt(0, 0), 'water');
