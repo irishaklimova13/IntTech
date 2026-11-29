@@ -11,7 +11,10 @@ import { movementSpeed, restoreEntityCharacteristics } from '../entities/entitie
 import { spawnFromBuilding, type createUnitActions } from '../combat/unitActions';
 type Combat = ReturnType<typeof createUnitActions>;
 
-import { resolveEntityCollisions } from '../movement/collision';
+import {
+  canAddEntity,
+  resolveEntityCollisions,
+} from '../movement/collision';
 
 const UNIT_SEPARATION = 0.8;
 
@@ -93,7 +96,7 @@ const applyEvents = (entities: Entity[], events: GameEvent[], combat?: Combat) =
   for (const event of events) {
     switch (event.type) {
       case 'ENTITY_ADDED':
-        if (!entities.some((entity) => entity.id === event.entity.id)) {
+  if (canAddEntity(event.entity, entities)) {
           entities.push(restoreEntityCharacteristics({
             ...event.entity,
             path: event.entity.path.map((point) => ({ ...point })),
