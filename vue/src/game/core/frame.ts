@@ -5,6 +5,7 @@ import {
   canTraverseTerrain,
   findNearestTerrainTile,
   isInsideMap,
+  MAP_RADIUS,
 } from '../map/terrain';
 
 import {
@@ -256,6 +257,18 @@ const isBuildingPositionFree = (
   entities: Entity[],
 ): boolean => {
   const candidate = { ...building, x, y };
+  const size = Math.max(1, Math.round(building.sizeTiles));
+
+  // Buildings occupy a sizeTiles × sizeTiles footprint, not just one tile.
+  // Keep the entire footprint inside the playable map.
+  if (
+    !isInsideMap(x, y) ||
+    !isInsideMap(x + size - 1, y + size - 1) ||
+    x < -MAP_RADIUS ||
+    y < -MAP_RADIUS
+  ) {
+    return false;
+  }
 
   return entities.every((entity) => {
     if (entity.id === building.id) {
@@ -552,8 +565,9 @@ const handleMoveRequest = (
 
   if (event.queued) {
     if (
-      entity.activeCommand ||
-      entity.path.length > 0
+      entity.activeCommand !== null ||
+      entity.path.length > 0 ||
+      Boolean(combat?.isBusy(entity.id))
     ) {
       entity.commandsQueue.push(command);
     } else {
@@ -609,15 +623,8 @@ const applyEvents = (
         break;
 
       case 'BOARD_REQUESTED': {
-        const unit = findUnit(
-          entities,
-          event.entityId,
-        );
-
-        const boat = findUnit(
-          entities,
-          event.boatId,
-        );
+        const unit = findUnit(entities, event.entityId);
+        const boat = findUnit(entities, event.boatId);
 
         if (
           unit &&
@@ -631,10 +638,7 @@ const applyEvents = (
       }
 
       case 'DISEMBARK_REQUESTED': {
-        const boat = findUnit(
-          entities,
-          event.boatId,
-        );
+        const boat = findUnit(entities, event.boatId);
 
         if (boat) {
           disembark(entities, boat);
@@ -665,10 +669,7 @@ const applyEvents = (
       }
 
       case 'HOLD_REQUESTED': {
-        const unit = findUnit(
-          entities,
-          event.entityId,
-        );
+        const unit = findUnit(entities, event.entityId);
 
         if (unit && combat) {
           combat.hold(unit);
