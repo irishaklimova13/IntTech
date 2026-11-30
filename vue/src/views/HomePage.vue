@@ -141,28 +141,11 @@
         </div>
       </div>
 
-      <aside
-        v-if="selectedEntities.length"
-        class="object-panel"
-        aria-label="Выбранные объекты"
-        @mousedown.stop
-        @mousemove.stop
-        @mouseup.stop
-        @wheel.stop
-        @contextmenu.stop.prevent
-      >
-        <section v-for="entity in selectedEntities" :key="entity.id">
-          <strong>{{ entity.kind === 'unit' ? WEAPONS[entity.weapon ?? 'spear'].name : entity.name }}</strong>
-          <div>Здоровье: {{ entity.health }} / {{ entity.maxHealth }}</div>
-          <template v-if="entity.kind === 'unit'">
-            <div class="unit-status">{{ unitStatus(entity) }}</div><div>{{ WEAPONS[entity.weapon ?? 'spear'].role }}</div><div>Сила: {{ entity.strength }} · Дальность: {{ entity.attackRange }}</div>
-            <div>Скорость передвижения: {{ entity.movementSpeed }}</div>
-            <div>Скорость атаки: {{ entity.attackSpeed }}</div>
-            <button type="button" @click="selfDestruct(entity.id)">Самоуничтожение</button>
-          </template>
-          <div v-else>Размер: {{ entity.sizeTiles }}×{{ entity.sizeTiles }}</div>
-        </section>
-      </aside>
+      <SelectedEntitiesPanel
+        :entities="selectedEntities"
+        :unit-status="unitStatus"
+        @self-destruct="selfDestruct"
+      />
       <div class="selection-box" :style="selectionBoxStyle"></div>
     </div>
   </div>
@@ -182,6 +165,7 @@ import type { BuildingType } from '../game/entities/entities';
 import UnitSprite from '../components/entities/UnitSprite.vue';
 import HouseSprite from '../components/entities/HouseSprite.vue';
 import CombatRemains from '../components/combat/CombatRemains.vue';
+import SelectedEntitiesPanel from '../components/entities/SelectedEntitiesPanel.vue';
 
 const viewportRef = ref<HTMLDivElement | null>(null);
 
@@ -599,11 +583,6 @@ onUnmounted(() => {
 }
 .building-preview.valid { background: rgba(34, 197, 94, .55); outline: 2px solid #86efac; }
 .building-preview.invalid { background: rgba(239, 68, 68, .6); outline: 2px solid #fca5a5; }
-
-.object-panel { position: absolute; right: 16px; bottom: 16px; z-index: 20; max-height: 50%; overflow: auto; padding: 14px; border: 1px solid #475569; border-radius: 6px; background: #1e293b; font-size: 13px; line-height: 1.7; }
-.object-panel section + section { margin-top: 12px; border-top: 1px solid #475569; padding-top: 12px; }
-.object-panel small { display: block; color: #94a3b8; }
-.object-panel button { margin-top: 8px; padding: 6px 10px; background: #991b1b; color: white; border: 1px solid #f87171; border-radius: 4px; cursor: pointer; }
 
 .selection-box {
   position: absolute; border: 1px solid #3b82f6; background-color: rgba(59, 130, 246, 0.25);
