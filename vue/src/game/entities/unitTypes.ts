@@ -1,6 +1,10 @@
 import type { UnitCharacteristics } from './entities';
 
-export const UNIT_CHARACTERISTICS_BY_COLOR: Readonly<Record<string, Readonly<UnitCharacteristics>>> = {
+type UnitCharacteristicsByColor = Readonly<
+  Record<string, Readonly<UnitCharacteristics>>
+>;
+
+export const UNIT_CHARACTERISTICS_BY_COLOR: UnitCharacteristicsByColor = {
   '#3b82f6': { maxHealth: 100, strength: 10, movementSpeed: 2.5 },
   '#dc2626': { maxHealth: 80, strength: 20, movementSpeed: 2.5 },
   '#16a34a': { maxHealth: 150, strength: 8, movementSpeed: 2 },
