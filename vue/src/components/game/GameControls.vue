@@ -25,7 +25,7 @@
         <button
           class="btn-reset"
           type="button"
-          :disabled="game.selectedProducerCount.value >= game.PRODUCER_LIMIT"
+          :disabled="ordersBlocked || game.selectedProducerCount.value >= game.PRODUCER_LIMIT"
           @click="game.spawnUnit()"
         >
           {{ spawnButtonLabel }}
@@ -38,7 +38,7 @@
         v-if="game.selectedBoat.value"
         class="btn-reset"
         type="button"
-        :disabled="!game.passengerCount.value"
+        :disabled="ordersBlocked || !game.passengerCount.value"
         :title="tooltips.disembark"
         @click="game.disembarkSelected"
       >
@@ -47,6 +47,7 @@
       <button
         class="btn-reset"
         type="button"
+        :disabled="ordersBlocked"
         :title="tooltips.hold"
         @click="game.holdSelected"
       >
@@ -63,6 +64,7 @@
       <button
         class="btn-reset"
         type="button"
+        :disabled="ordersBlocked"
         :title="tooltips.heal"
         @click="game.healSelected"
       >
@@ -86,6 +88,7 @@
         :building-types="buildingTypes"
         :is-open="isBuildMenuOpen"
         :selected-type="selectedBuildingType"
+        :orders-blocked="ordersBlocked"
         @toggle="emit('toggle-build-menu')"
         @select="emit('select-building', $event)"
       />
@@ -144,6 +147,9 @@ const tooltips = {
   heal: '35% HP за 2 с. Враги должны быть дальше 3 клеток. '
     + 'Перерыв 12 с.',
 };
+
+// Orders are refused while the simulation is frozen, so the buttons say so.
+const ordersBlocked = computed(() => !props.game.canCommand.value);
 
 const formationLabel = computed(() => props.game.looseFormation.value
   ? 'Рассыпной строй'

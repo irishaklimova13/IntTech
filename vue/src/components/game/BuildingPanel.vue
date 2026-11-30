@@ -15,6 +15,7 @@
         :key="type.id"
         type="button"
         :class="{ selected: selectedType?.id === type.id }"
+        :disabled="ordersBlocked"
         @click="emit('select', type)"
       >
         <span>{{ type.name }}</span>
@@ -31,6 +32,7 @@ defineProps<{
   buildingTypes: readonly BuildingType[];
   isOpen: boolean;
   selectedType: BuildingType | null;
+  ordersBlocked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -94,6 +96,11 @@ const emit = defineEmits<{
   color: #e2e8f0;
   font: inherit;
   cursor: pointer;
+}
+
+.build-options button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
 }
 
 .build-options button.selected {

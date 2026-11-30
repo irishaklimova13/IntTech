@@ -2,6 +2,7 @@
   <div
     ref="viewportRef"
     class="viewport"
+    :class="{ 'sim-paused': game.gameStatus.value === 'paused' }"
     @mousedown="onMouseDown"
     @mousemove="onMouseMove"
     @mouseup="onMouseUp"
@@ -181,6 +182,7 @@
     <SelectedEntitiesPanel
       :entities="game.selectedEntities.value"
       :unit-status="game.unitStatus"
+      :orders-blocked="!game.canCommand.value"
       @self-destruct="game.selfDestruct"
     />
     <div class="selection-box" :style="selectionBoxStyle"></div>
@@ -553,6 +555,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* Idle breathing, drinking and the move marker run on wall clock time, so a
+   frozen scenario holds them in place just like the simulation itself. */
+.sim-paused :deep(*),
+.sim-paused :deep(*)::before,
+.sim-paused :deep(*)::after {
+  animation-play-state: paused !important;
+}
+
 .viewport {
   position: relative;
   flex: 1;

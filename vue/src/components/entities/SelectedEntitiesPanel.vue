@@ -21,7 +21,11 @@
         </div>
         <div>Скорость передвижения: {{ entity.movementSpeed }}</div>
         <div>Скорость атаки: {{ entity.attackSpeed }}</div>
-        <button type="button" @click="emit('self-destruct', entity.id)">
+        <button
+          type="button"
+          :disabled="ordersBlocked"
+          @click="emit('self-destruct', entity.id)"
+        >
           Самоуничтожение
         </button>
       </template>
@@ -38,6 +42,7 @@ import { WEAPONS } from '../../game/combat/weapons';
 defineProps<{
   entities: Entity[];
   unitStatus: (unit: Unit) => string;
+  ordersBlocked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -74,6 +79,11 @@ const entityName = (entity: Entity): string =>
 
 .unit-status {
   color: #bde4ac;
+}
+
+.object-panel button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
 }
 
 .object-panel button {

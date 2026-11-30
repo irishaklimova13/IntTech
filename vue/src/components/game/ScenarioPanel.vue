@@ -59,7 +59,7 @@
       :disabled="!canTogglePause"
       @click="game.togglePause"
     >
-      {{ game.gameStatus.value === 'paused' ? '▶ Продолжить' : 'Ⅱ Пауза' }}
+      {{ game.gameStatus.value === 'paused' ? '▶ Продолжить' : '⏸ Пауза' }}
     </button>
   </section>
 
