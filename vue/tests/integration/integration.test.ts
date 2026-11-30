@@ -451,3 +451,53 @@ test('recruitment weapon and hold command survive the shared frame/event pipelin
     'defensive',
   );
 });
+
+
+test('buildings of sizes 1x1, 2x2 and 3x3 move to valid destinations', () => {
+  for (const sizeTiles of [1, 2, 3]) {
+    const building = createBuilding(-8, -8, { sizeTiles });
+    const b = setup([building]);
+
+    b.event({
+      type: 'MOVE_REQUESTED',
+      entityId: building.id,
+      target: { x: -4, y: -8 },
+    });
+    b.step(30);
+
+    assert.ok(
+      Math.abs(b.get(building.id).x + 4) < 0.05,
+      `${sizeTiles}x${sizeTiles} building should reach its destination`,
+    );
+    assert.ok(Math.abs(b.get(building.id).y + 8) < 0.05);
+    assert.equal(b.get(building.id).path.length, 0);
+  }
+});
+
+test('building movement rejects occupied footprints and map-edge overflow', () => {
+  const moving = createBuilding(-8, -8, { sizeTiles: 2 });
+  const obstacle = createBuilding(-3, -8, { sizeTiles: 2 });
+  const b = setup([moving, obstacle]);
+
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: moving.id,
+    target: { x: -3, y: -8 },
+  });
+  b.step();
+
+  assert.equal(b.get(moving.id).x, -8);
+  assert.equal(b.get(moving.id).y, -8);
+  assert.equal(b.get(moving.id).path.length, 0);
+
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: moving.id,
+    target: { x: 12, y: 8 },
+  });
+  b.step();
+
+  assert.equal(b.get(moving.id).x, -8);
+  assert.equal(b.get(moving.id).y, -8);
+  assert.equal(b.get(moving.id).path.length, 0);
+});

@@ -5,6 +5,7 @@ import {
   canTraverseTerrain,
   findNearestTerrainTile,
   isInsideMap,
+  MAP_RADIUS,
 } from '../map/terrain';
 
 import {
@@ -256,6 +257,18 @@ const isBuildingPositionFree = (
   entities: Entity[],
 ): boolean => {
   const candidate = { ...building, x, y };
+  const size = Math.max(1, Math.round(building.sizeTiles));
+
+  // Buildings occupy a sizeTiles × sizeTiles footprint, not just one tile.
+  // Keep the entire footprint inside the playable map.
+  if (
+    !isInsideMap(x, y) ||
+    !isInsideMap(x + size - 1, y + size - 1) ||
+    x < -MAP_RADIUS ||
+    y < -MAP_RADIUS
+  ) {
+    return false;
+  }
 
   return entities.every((entity) => {
     if (entity.id === building.id) {
