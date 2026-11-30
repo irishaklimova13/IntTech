@@ -549,8 +549,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
       });
     });
 
-    selectedBuildings.forEach(building => enqueue({ type:'RALLY_REQUESTED',
-      buildingId:building.id, target }));
+    selectedBuildings.forEach((building) => {
+      enqueue({
+        type: 'MOVE_REQUESTED',
+        entityId: building.id,
+        target,
+      });
+    });
 
     markers.value.push({ id: ++markerSeq, x: target.x, y: target.y, born
       : performance.now() });
