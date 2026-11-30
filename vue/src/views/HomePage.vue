@@ -11,14 +11,14 @@
         <template v-if="selectedBuilding">
           <span class="spawn-label">{{ selectedBuilding.spawnType === 'water' ? 'Причал' : selectedBuilding.name }} · {{ selectedProducerCount }}/{{ PRODUCER_LIMIT }}</span>
           <select v-if="selectedBuilding.spawnType !== 'water'" v-model="spawnWeapon" aria-label="Тип бойца"><option v-for="w in LAND_WEAPONS" :key="w" :value="w">{{ WEAPONS[w].name }}</option></select>
-          <button class="btn-reset" :disabled="selectedProducerCount >= PRODUCER_LIMIT" @click="spawnUnit()">{{ selectedBuilding.spawnType === 'water' ? 'Спустить лодку' : 'Нанять бойца' }}</button>
+          <button class="btn-reset" :disabled="!canCommand || selectedProducerCount >= PRODUCER_LIMIT" @click="spawnUnit()">{{ selectedBuilding.spawnType === 'water' ? 'Спустить лодку' : 'Нанять бойца' }}</button>
         </template>
         <span v-else class="spawn-label">Выберите здание для спавна</span>
         <span role="status">{{ spawnMessage }}</span>
-        <button v-if="selectedBoat" class="btn-reset" :disabled="!passengerCount" title="Высадка до четырёх бойцов на свободный берег рядом" @click="disembarkSelected">Высадить ({{ passengerCount }}/{{ BOAT_CAPACITY }})</button>
-        <button class="btn-reset" title="Оставаться на месте и атаковать только доступных врагов" @click="holdSelected">Держать позицию</button>
+        <button v-if="selectedBoat" class="btn-reset" :disabled="!canCommand || !passengerCount" title="Высадка до четырёх бойцов на свободный берег рядом" @click="disembarkSelected">Высадить ({{ passengerCount }}/{{ BOAT_CAPACITY }})</button>
+        <button class="btn-reset" title="Оставаться на месте и атаковать только доступных врагов" :disabled="!canCommand" @click="holdSelected">Держать позицию</button>
         <button class="btn-reset" :aria-pressed="looseFormation" @click="looseFormation = !looseFormation">{{ looseFormation ? 'Рассыпной строй' : 'Обычный строй' }}</button>
-        <button class="btn-reset" title="35% HP за 2 с. Враги должны быть дальше 3 клеток. Перерыв 12 с." @click="healSelected">Выпить лекарство</button>
+        <button class="btn-reset" title="35% HP за 2 с. Враги должны быть дальше 3 клеток. Перерыв 12 с." :disabled="!canCommand" @click="healSelected">Выпить лекарство</button>
         <span role="status" class="heal-message">{{ healMessage }}</span>
         <button class="btn-reset" title="Следующий приказ движения будет с атакой" :aria-pressed="attackMoveMode" :class="{ 'mode-active': attackMoveMode }" @click="attackMoveMode = !attackMoveMode">Идти с атакой</button>
         <div class="build-menu">
@@ -28,7 +28,7 @@
               v-for="type in BUILDING_TYPES"
               :key="type.id"
               :class="{ selected: selectedBuildingType?.id === type.id }"
-              @click="selectBuildingType(type)"
+              :disabled="!canCommand" @click="selectBuildingType(type)"
             >
               <span>{{ type.name }}</span>
               <small>{{ type.sizeTiles }}×{{ type.sizeTiles }}</small>
@@ -64,13 +64,13 @@
       <button class="add-faction" @click="addFaction">+ Добавить фракцию</button>
       <span class="scenario-clock">{{ gameStatusLabel }} · {{ scenarioTimeLabel }}</span>
       <button class="scenario-button" @click="startScenario">▶ Запустить сценарий</button>
-      <button class="scenario-button" :disabled="gameStatus !== 'running' && gameStatus !== 'paused'" @click="togglePause">{{ gameStatus === 'paused' ? '▶ Продолжить' : 'Ⅱ Пауза' }}</button>
+      <button class="scenario-button" :disabled="gameStatus !== 'running' && gameStatus !== 'paused'" @click="togglePause">{{ gameStatus === 'paused' ? '▶ Продолжить' : '⏸ Пауза' }}</button>
     </section>
     <div v-if="gameStatus !== 'running' && gameMessage" class="game-message" :class="'message-' + gameStatus">{{ gameMessage }}</div>
 
     <div
       ref="viewportRef"
-      class="viewport"
+      class="viewport" :class="{ 'sim-paused': gameStatus === 'paused' }"
       @mousedown="onMouseDown"
       @mousemove="onMouseMove"
       @mouseup="onMouseUp"
@@ -158,7 +158,7 @@
             <div class="unit-status">{{ unitStatus(entity) }}</div><div>{{ WEAPONS[entity.weapon ?? 'spear'].role }}</div><div>Сила: {{ entity.strength }} · Дальность: {{ entity.attackRange }}</div>
             <div>Скорость передвижения: {{ entity.movementSpeed }}</div>
             <div>Скорость атаки: {{ entity.attackSpeed }}</div>
-            <button type="button" @click="selfDestruct(entity.id)">Самоуничтожение</button>
+            <button type="button" :disabled="!canCommand" @click="selfDestruct(entity.id)">Самоуничтожение</button>
           </template>
           <div v-else>Размер: {{ entity.sizeTiles }}×{{ entity.sizeTiles }}</div>
         </section>
@@ -194,6 +194,7 @@ const {
   selectedEntities, selfDestruct,
   factions, factionParticipantCount, factionUnitCounts, gameStatus, scenarioTime, gameMessage,
   addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario, togglePause,
+  canCommand,
   cameraWorld, zoomDisplay, entityCount,
   zoomAt,
   resetCamera, spawnUnit,
@@ -570,6 +571,9 @@ onUnmounted(() => {
 .build-options small { color: #cbd5e1; }
 
 .viewport { flex: 1; position: relative; overflow: hidden; background: #203d35; cursor: crosshair; touch-action: none; }
+/* Idle breathing, drinking and the move marker run on wall clock time, so a
+   frozen scenario has to hold them in place as well as the simulation itself. */
+.sim-paused :deep(*), .sim-paused :deep(*)::before, .sim-paused :deep(*)::after { animation-play-state: paused !important; }
 .grid { position: absolute; inset: 0; pointer-events: none; }
 .world { position: absolute; inset: 0; transform-origin: center center; will-change: transform; pointer-events: none; }
 

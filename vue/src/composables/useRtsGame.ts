@@ -44,6 +44,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
   const isGameOver = computed(() => gameStatus.value === 'won' ||
     gameStatus.value === 'lost');
+  // Gameplay orders are accepted only while a scene is actually simulated: the
+  // editor scene ('ready') and a running scenario. A pause must not buffer a
+  // burst of orders that would fire all at once on resume.
+  const canCommand = computed(() => gameStatus.value === 'ready' ||
+    gameStatus.value === 'running');
+  const ordersBlocked = () => !canCommand.value;
   let nextFactionId = 3;
   let scenarioAttackTimer = 0;
 
@@ -91,6 +97,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
       : 0,
   );
   const disembarkSelected = () => {
+    if (ordersBlocked()) return;
     if (selectedBoat.value) {
       enqueue({ type: 'DISEMBARK_REQUESTED', boatId: selectedBoat.value.id });
     }
@@ -110,6 +117,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   const spawnWeapon = ref<WeaponType>('spear');
   const looseFormation = ref(false);
   const holdSelected = () => {
+    if (ordersBlocked()) return;
     selectedUnits.value
       .forEach(entity => enqueue({ type: 'HOLD_REQUESTED', entityId
         : entity.id }));
@@ -123,6 +131,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
       (entity.activeCommand?.type === 'ATTACK' || effects.value[id]?.engaged),
     ) || (effects.value[id]?.strike ?? 0) > 0;
   const healSelected = () => {
+    if (ordersBlocked()) {
+      healMessage.value = 'Пауза: лечение недоступно.';
+      return;
+    }
     selectedUnits.value
       .forEach(entity => enqueue({ type: 'HEAL_REQUESTED', entityId
         : entity.id }));
@@ -182,6 +194,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   };
 
   const selfDestruct = (id: string): boolean => {
+    if (ordersBlocked()) return false;
     const unit = entities.value.find((entity) => entity.id === id);
     if (!unit || unit.kind !== 'unit' || !unit.isSelected) return false;
     return destroyEntity(id);
@@ -374,6 +387,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     : Building | null => {
     const anchorX = Math.round(x);
     const anchorY = Math.round(y);
+    if (ordersBlocked()) return null;
     if (!canPlaceBuilding(type, anchorX, anchorY)) return null;
     const building = createBuilding(anchorX, anchorY, type);
     enqueue({ type: 'ENTITY_ADDED', entity: building });
@@ -482,6 +496,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
 
   const commandMoveTo = (sx: number, sy: number, queued = false, withAttack =
     false) => {
+    if (ordersBlocked()) return;
     const aggressive = withAttack || attackMoveMode.value;
     attackMoveMode.value = false;
     const hit = getEntityAt(sx, sy);
@@ -596,9 +611,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   const togglePause = () => {
     if (gameStatus.value === 'running') {
       gameStatus.value = 'paused';
-      gameMessage.value = 'Игра приостановлена.';
+      gameMessage.value = 'Игра приостановлена: приказы не принимаются. Пробел — продолжить.';
     } else if (gameStatus.value === 'paused') {
       gameStatus.value = 'running';
+      // Hint text shown while orders were blocked must not outlive the pause.
+      spawnMessage.value = '';
+      healMessage.value = '';
       gameMessage.value = 'Игра продолжается.';
     }
   };
@@ -651,6 +669,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   };
 
   const spawnUnit = () => {
+    if (ordersBlocked()) {
+      spawnMessage.value = 'Пауза: набор недоступен.';
+      return;
+    }
     const building = selectedBuilding.value;
     if (!building) return;
     spawnMessage.value = selectedProducerCount.value >= PRODUCER_LIMIT
@@ -738,7 +760,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     factions.value = factions.value.filter(faction => faction.id !== id);
     // Apply queued removals immediately so deleted factions disappear in the
     // editor.
-    if (factionEntities.length) void processFrame(0);
+    // Removing a faction runs a zero-length frame to flush the queued removals.
+    // While orders are blocked (paused or decided) that frame would also execute
+    // orders buffered before the freeze, so the removal simply waits for resume.
+    if (factionEntities.length && canCommand.value) void processFrame(0);
   };
 
   const spawnFactionUnit = (factionId: number) => {
@@ -763,7 +788,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     // Preserve the editor scene when starting/restarting a scenario.
     // If a faction has no surviving units, restore its starting squad near its
     // base.
+    // The loop freezes the queue once the outcome is known, so orders clicked on
+    // the victory screen would otherwise hit the fresh scenario all at once.
     if (gameStatus.value === 'won' || gameStatus.value === 'lost') {
+      store.dispatch('game/discardEvents');
       factions.value.forEach(faction => {
         const hasLivingUnit = entities.value.some(entity =>
           entity.kind === 'unit' &&
@@ -816,6 +844,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
 
   return {
     cameraX, cameraY, zoom,
+    canCommand,
     viewportW, viewportH,
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
       selectedProducerCount, PRODUCER_LIMIT,

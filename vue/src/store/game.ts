@@ -140,6 +140,13 @@ const game: Module<GameState, Record<string, unknown>> = {
   },
 
   mutations: {
+    // Orders issued while the simulation was frozen (paused, or already won or
+    // lost) pile up in the queue; DISCARD_EVENTS drops them before a restart so
+    // they are not replayed at once into the next scenario.
+    DISCARD_EVENTS(state) {
+      state.events = [];
+    },
+
     ENQUEUE_EVENT(state, payload: GameEventPayload) {
       const event = {
         ...payload,
@@ -188,6 +195,10 @@ const game: Module<GameState, Record<string, unknown>> = {
   },
 
   actions: {
+    discardEvents({ commit }) {
+      commit('DISCARD_EVENTS');
+    },
+
     enqueueEvent({ commit }, payload: GameEventPayload) {
       commit('ENQUEUE_EVENT', payload);
     },
