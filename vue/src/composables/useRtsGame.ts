@@ -1,20 +1,34 @@
-import { canTraverseTerrain } from '../game/map/terrain';
 import { computed, ref } from 'vue';
 import { useStore, type Store } from 'vuex';
 import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
-import { PRODUCER_LIMIT, producerCount, isEnemy } from '../game/combat/unitActions';
-import { createBuilding, createUnit, type Entity, type Unit, type Building } from '../game/entities/entities';
+import { PRODUCER_LIMIT, producerCount,
+  isEnemy } from '../game/combat/unitActions';
+import {
+  createBuilding,
+  createUnit,
+  type Entity,
+  type Unit,
+  type Building,
+  type BuildingType,
+} from '../game/entities/entities';
 import { findPath } from '../game/movement/pathfinding';
-import { findNearestTerrainTile, getTerrainAt, isInsideMap, MAP_RADIUS } from '../game/map/terrain';
+import {
+  canTraverseTerrain,
+  findNearestTerrainTile,
+  getTerrainAt,
+  isInsideMap,
+  MAP_RADIUS,
+} from '../game/map/terrain';
 import type { GameState, GameEventPayload } from '../store/game';
-import { buildingOccupiesTile, distanceFromBuildingFootprint } from '../game/entities/buildings';
-import type { BuildingType } from '../game/entities/entities';
+import { buildingOccupiesTile,
+  distanceFromBuildingFootprint } from '../game/entities/buildings';
 
 import { passengersOf, BOAT_CAPACITY } from '../game/movement/transports';
 import type { WeaponType } from '../game/combat/weapons';
 import { createStartingEntities } from '../game/scenarios/startingScene';
 
-export const useRtsGame = (random: () => number = Math.random, suppliedStore?: Store<any>) => {
+export const useRtsGame = (random: () => number = Math.random, suppliedStore?
+  : Store<any>) => {
   const store = suppliedStore ?? useStore();
   const gameState = computed(() => (store.state as { game: GameState }).game);
   const entities = computed(() => gameState.value.entities);
@@ -28,7 +42,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const gameStatus = ref<GameStatus>('ready');
   const scenarioTime = ref(0);
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
-  const isGameOver = computed(() => gameStatus.value === 'won' || gameStatus.value === 'lost');
+  const isGameOver = computed(() => gameStatus.value === 'won' ||
+    gameStatus.value === 'lost');
   let nextFactionId = 3;
   let scenarioAttackTimer = 0;
 
@@ -39,29 +54,80 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     for (const entity of entities.value) {
       if (entity.kind !== 'unit') continue;
       const factionId = entity.factionId;
-      if (factionId !== undefined && counts[factionId] !== undefined) counts[factionId] += 1;
+      if (factionId !== undefined &&
+        counts[factionId] !== undefined) counts[factionId] += 1;
     }
     return counts;
   });
 
+  const selectedUnits = computed(() =>
+    entities.value.filter((entity): entity is Unit =>
+      entity.kind === 'unit' && entity.isSelected),
+  );
+
   const effects = computed(() => gameState.value.effects);
   const combatVisuals = computed(() => gameState.value.combatVisuals);
-  const selectedBuilding = computed(() => entities.value.find((e): e is Building => e.kind === 'building' && e.isSelected));
-  const selectedProducerCount = computed(() => selectedBuilding.value ? producerCount(entities.value, selectedBuilding.value.id) : 0);
-  const selectedBoat = computed(() => entities.value.find((e): e is Unit => e.kind === 'unit' && e.isSelected && e.movementType === 'water'));
-  const passengerCount = computed(() => selectedBoat.value ? passengersOf(entities.value,selectedBoat.value.id).length : 0);
-  const disembarkSelected = () => { if (selectedBoat.value) enqueue({ type:'DISEMBARK_REQUESTED', boatId:selectedBoat.value.id }); };
-  const unitStatus = (u: Unit) => u.transportId ? 'На борту' : u.boardingTargetId ? 'Идёт к лодке' : (effects.value[u.id]?.healing ?? 0) > 0 ? 'Лечится' : effects.value[u.id]?.engaged ? 'В бою' : u.pose?.moving ? 'Перемещается' : u.stance === 'hold' ? 'Держит позицию' : 'Ожидает приказ';
+  const selectedBuilding = computed(() =>
+    entities.value.find(
+      (entity): entity is Building =>
+        entity.kind === 'building' && entity.isSelected,
+    ),
+  );
+  const selectedProducerCount = computed(() =>
+    selectedBuilding.value
+      ? producerCount(entities.value, selectedBuilding.value.id)
+      : 0,
+  );
+  const selectedBoat = computed(() =>
+    entities.value.find(
+      (entity): entity is Unit =>
+        entity.kind === 'unit' && entity.isSelected &&
+          entity.movementType === 'water',
+    ),
+  );
+  const passengerCount = computed(() =>
+    selectedBoat.value
+      ? passengersOf(entities.value, selectedBoat.value.id).length
+      : 0,
+  );
+  const disembarkSelected = () => {
+    if (selectedBoat.value) {
+      enqueue({ type: 'DISEMBARK_REQUESTED', boatId: selectedBoat.value.id });
+    }
+  };
+
+  const unitStatus = (unit: Unit): string => {
+    const effect = effects.value[unit.id];
+    if (unit.transportId) return 'На борту';
+    if (unit.boardingTargetId) return 'Идёт к лодке';
+    if ((effect?.healing ?? 0) > 0) return 'Лечится';
+    if (effect?.engaged) return 'В бою';
+    if (unit.pose?.moving) return 'Перемещается';
+    if (unit.stance === 'hold') return 'Держит позицию';
+    return 'Ожидает приказ';
+  };
+
   const spawnWeapon = ref<WeaponType>('spear');
   const looseFormation = ref(false);
-  const holdSelected = () => entities.value.filter(e => e.kind === 'unit' && e.isSelected).forEach(e => enqueue({ type: 'HOLD_REQUESTED', entityId: e.id }));
+  const holdSelected = () => {
+    selectedUnits.value
+      .forEach(entity => enqueue({ type: 'HOLD_REQUESTED', entityId
+        : entity.id }));
+  };
   const attackMoveMode = ref(false);
   const spawnMessage = ref('');
   const healMessage = ref('');
-  const isAttacking = (id: string) => entities.value.some(e => e.id === id && (e.activeCommand?.type === 'ATTACK' || effects.value[id]?.engaged)) || (effects.value[id]?.strike ?? 0) > 0;
+  const isAttacking = (id: string) =>
+    entities.value.some(entity =>
+      entity.id === id &&
+      (entity.activeCommand?.type === 'ATTACK' || effects.value[id]?.engaged),
+    ) || (effects.value[id]?.strike ?? 0) > 0;
   const healSelected = () => {
-    entities.value.filter(e => e.kind === 'unit' && e.isSelected).forEach(e => enqueue({ type: 'HEAL_REQUESTED', entityId: e.id }));
-    healMessage.value = 'Лечение: 2 с без врагов в радиусе 3 клеток; перерыв 12 с.';
+    selectedUnits.value
+      .forEach(entity => enqueue({ type: 'HEAL_REQUESTED', entityId
+        : entity.id }));
+    healMessage.value =
+      'Лечение: 2 с без врагов в радиусе 3 клеток; перерыв 12 с.';
   };
 
   const cameraX = ref(0);
@@ -73,24 +139,45 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const viewportH = ref(0);
   const mapTiles = computed(() => gameState.value.mapTiles);
 
-  const selectedEntities = computed(() => entities.value.filter((entity) => entity.isSelected));
+  const selectedEntities = computed(() =>
+    entities.value.filter(entity => entity.isSelected),
+  );
 
   const destroyEntity = (id: string): boolean => {
-    const index = entities.value.findIndex((entity) => entity.id === id);
-    if (index < 0) return false;
-    const entity = entities.value[index]!;
-    entity.health = 0;
-    entity.isSelected = false;
-    entity.path = [];
-    enqueue({ type: 'ENTITY_REMOVED', entityId: id });
+    const exists = entities.value.some(
+      (entity) => entity.id === id,
+    );
+
+    if (!exists) {
+      return false;
+    }
+
+    enqueue({
+      type: 'ENTITY_REMOVED',
+      entityId: id,
+    });
+
     return true;
   };
 
-  const applyDamage = (id: string, amount: number): boolean => {
-    const entity = entities.value.find((candidate) => candidate.id === id);
-    if (!entity || !Number.isFinite(amount) || amount < 0) return false;
-    entity.health -= amount;
-    if (entity.health === 0) destroyEntity(id);
+  const applyDamage = (
+    id: string,
+    amount: number,
+  ): boolean => {
+    const exists = entities.value.some(
+      (entity) => entity.id === id,
+    );
+
+    if (!exists || !Number.isFinite(amount) || amount < 0) {
+      return false;
+    }
+
+    enqueue({
+      type: 'DAMAGE_REQUESTED',
+      entityId: id,
+      amount,
+    });
+
     return true;
   };
 
@@ -112,8 +199,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   let lastTime = 0;
   let initialized = false;
 
-  const enqueue = (event: GameEventPayload) => store.dispatch('game/enqueueEvent', event);
-  const processFrame = (deltaSeconds: number) => store.dispatch('game/processFrame', deltaSeconds);
+  const enqueue = (event: GameEventPayload) => store.dispatch(
+    'game/enqueueEvent', event);
+  const processFrame = (deltaSeconds: number) => store.dispatch(
+    'game/processFrame', deltaSeconds);
 
   const screenToIso = (sx: number, sy: number): Vec2 => ({
     x: cameraX.value + (sx - viewportW.value / 2) / zoom.value,
@@ -165,11 +254,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const hitTest = (entity: Entity, sx: number, sy: number): boolean => {
-    const footprintOffset = entity.kind === 'building' ? (entity.sizeTiles - 1) / 2 : 0;
-    const position = worldToScreen(entity.x + footprintOffset, entity.y + footprintOffset);
+    const footprintOffset = entity.kind === 'building' ? (
+      entity.sizeTiles - 1) / 2 : 0;
+    const position = worldToScreen(entity.x + footprintOffset,
+      entity.y + footprintOffset);
     if (entity.kind === 'unit') {
       const bodyCenterY = position.y - 23 * zoom.value;
-      return Math.hypot(sx - position.x, sy - bodyCenterY) <= Math.max(18, entity.radius) * zoom.value;
+      return Math.hypot(sx - position.x, sy - bodyCenterY) <= Math.max(18,
+        entity.radius) * zoom.value;
     }
     const halfWidth = 34 * entity.sizeTiles * zoom.value;
     const top = position.y - (60 + (entity.sizeTiles - 1) * 20) * zoom.value;
@@ -178,8 +270,11 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const getEntityAt = (sx: number, sy: number): Entity | null => {
-    const frontToBack = entities.value.filter(e => e.kind !== 'unit' || !e.transportId).sort((a, b) => {
-      const depth = (e: Entity) => e.x + e.y + (e.kind === 'building' ? e.sizeTiles - 1 : 0);
+    const frontToBack = entities.value.filter(e => e.kind !== 'unit' ||
+      !e.transportId).sort((a,
+      b) => {
+      const depth = (e: Entity) => e.x + e.y + (e.kind === 'building'
+        ? e.sizeTiles - 1 : 0);
       return depth(b) - depth(a);
     });
     for (const entity of frontToBack) {
@@ -188,10 +283,28 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return null;
   };
 
-  const selectAt = (sx: number, sy: number, additive = false) => {
+  const selectionIds = (additive: boolean) => new Set(
+    additive ? selectedEntities.value.map(entity => entity.id) : [],
+  );
+
+  const selectAt = (
+    sx: number,
+    sy: number,
+    additive = false,
+  ): void => {
     const hit = getEntityAt(sx, sy);
-    if (!additive) for (const entity of entities.value) entity.isSelected = false;
-    if (hit) hit.isSelected = additive ? !hit.isSelected : true;
+
+    const selectedIds = selectionIds(additive);
+
+    if (hit) {
+      if (additive && selectedIds.has(hit.id)) {
+        selectedIds.delete(hit.id);
+      } else {
+        selectedIds.add(hit.id);
+      }
+    }
+
+    store.commit('game/SET_SELECTION', [...selectedIds]);
   };
 
   const selectInBox = (
@@ -200,37 +313,53 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     sx2: number,
     sy2: number,
     additive = false,
-  ) => {
-    if (!additive) for (const entity of entities.value) entity.isSelected = false;
+  ): void => {
+    const selectedIds = selectionIds(additive);
+
     const minX = Math.min(sx1, sx2);
     const maxX = Math.max(sx1, sx2);
     const minY = Math.min(sy1, sy2);
     const maxY = Math.max(sy1, sy2);
 
     for (const entity of entities.value) {
-      if (entity.kind !== 'unit' || entity.transportId) continue;
+      if (entity.kind !== 'unit' || entity.transportId) {
+        continue;
+      }
+
       const position = worldToScreen(entity.x, entity.y);
       const bodyCenterY = position.y - 23 * zoom.value;
-      if (position.x >= minX && position.x <= maxX && bodyCenterY >= minY && bodyCenterY <= maxY) {
-        entity.isSelected = true;
+
+      const insideBox =
+        position.x >= minX &&
+        position.x <= maxX &&
+        bodyCenterY >= minY &&
+        bodyCenterY <= maxY;
+
+      if (insideBox) {
+        selectedIds.add(entity.id);
       }
     }
+
+    store.commit('game/SET_SELECTION', [...selectedIds]);
   };
 
   const isTileOccupied = (tileX: number, tileY: number): boolean =>
     entities.value.some((entity) => {
-      if (entity.kind === 'building') return buildingOccupiesTile(entity, tileX, tileY);
+      if (entity.kind === 'building') return buildingOccupiesTile(entity, tileX,
+        tileY);
       return Math.round(entity.x) === tileX && Math.round(entity.y) === tileY;
     });
 
-  const canPlaceBuilding = (type: BuildingType, x: number, y: number): boolean => {
+  const canPlaceBuilding = (type: BuildingType, x: number, y: number)
+    : boolean => {
     const anchorX = Math.round(x);
     const anchorY = Math.round(y);
     for (let dx = 0; dx < type.sizeTiles; dx++) {
       for (let dy = 0; dy < type.sizeTiles; dy++) {
         const tileX = anchorX + dx;
         const tileY = anchorY + dy;
-        if (!isInsideMap(tileX, tileY) || getTerrainAt(tileX, tileY) !== 'land' ||
+        if (!isInsideMap(tileX, tileY) || getTerrainAt(tileX,
+          tileY) !== 'land' ||
             isTileOccupied(tileX, tileY)) return false;
       }
     }
@@ -241,7 +370,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     );
   };
 
-  const placeBuilding = (type: BuildingType, x: number, y: number): Building | null => {
+  const placeBuilding = (type: BuildingType, x: number, y: number)
+    : Building | null => {
     const anchorX = Math.round(x);
     const anchorY = Math.round(y);
     if (!canPlaceBuilding(type, anchorX, anchorY)) return null;
@@ -256,7 +386,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     !isInsideMap(x, y) ||
     !canTraverseTerrain(x, y, unit.movementType) ||
     entities.value.some((entity) =>
-      entity.kind === 'building' && distanceFromBuildingFootprint(x, y, entity) < 0.8
+      entity.kind === 'building' && distanceFromBuildingFootprint(x, y,
+        entity) < 0.8
     );
 
   const createGroupDestinationCandidates = (target: Vec2): Vec2[] => {
@@ -279,7 +410,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (isInsideMap(Math.round(target.x), Math.round(target.y))) {
       addCandidate({ x: target.x, y: target.y });
     } else {
-      addCandidate({ x: Math.round(searchCenter.x), y: Math.round(searchCenter.y) });
+      addCandidate({ x: Math.round(searchCenter.x), y: Math.round(
+        searchCenter.y) });
     }
 
     // Spiral candidates cover the map while keeping nearby destinations first.
@@ -300,13 +432,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return candidates;
   };
 
-  const findGroupDestinations = (target: Vec2, units: Unit[]): (Vec2 | null)[] => {
+  const distanceBetween = (a: Vec2, b: Vec2) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+
+  const findGroupDestinations = (target: Vec2, units: Unit[]): (
+    Vec2 | null)[] => {
     const selectedUnitIds = new Set(units.map((unit) => unit.id));
     const reservedDestinations: Vec2[] = [];
     const candidates = createGroupDestinationCandidates(target);
 
     return units.map((unit) => {
       for (const candidate of candidates) {
+        const spacing = looseFormation.value ? 1.5 : GROUP_UNIT_SPACING;
         const tileX = Math.round(candidate.x);
         const tileY = Math.round(candidate.y);
         if (isTileBlockedForUnit(unit, tileX, tileY)) continue;
@@ -314,17 +451,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         const overlapsAnotherUnit = entities.value.some((entity) =>
           entity.kind === 'unit' &&
           !selectedUnitIds.has(entity.id) &&
-          Math.hypot(entity.x - candidate.x, entity.y - candidate.y) < (looseFormation.value ? 1.5 : GROUP_UNIT_SPACING)
+          distanceBetween(entity, candidate) < spacing
         );
         if (overlapsAnotherUnit) continue;
 
         const overlapsReservedDestination = reservedDestinations.some(
           (destination) =>
-            Math.hypot(destination.x - candidate.x, destination.y - candidate.y) < (looseFormation.value ? 1.5 : GROUP_UNIT_SPACING)
+            distanceBetween(destination, candidate) < spacing
         );
         if (overlapsReservedDestination) continue;
 
-        // A free tile is not enough: each unit must be able to reach its own destination.
+        // A free tile is not enough: each unit must be able to reach its own
+        // destination.
         const path = findPath(
           unit.x,
           unit.y,
@@ -342,25 +480,41 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     });
   };
 
-  const commandMoveTo = (sx: number, sy: number, queued = false, withAttack = false) => {
+  const commandMoveTo = (sx: number, sy: number, queued = false, withAttack =
+    false) => {
     const aggressive = withAttack || attackMoveMode.value;
     attackMoveMode.value = false;
     const hit = getEntityAt(sx, sy);
     if (hit?.kind === 'unit' && hit.movementType === 'water') {
-      const boarding = entities.value.filter((e): e is Unit => e.kind === 'unit' && e.isSelected && !e.transportId && e.movementType === 'land' && !isEnemy(e,hit));
-      if (boarding.length) { boarding.forEach(e => enqueue({ type:'BOARD_REQUESTED', entityId:e.id, boatId:hit.id })); return; }
+      const boarding = entities.value.filter((e): e is Unit =>
+        e.kind === 'unit' &&
+        e.isSelected && !e.transportId && e.movementType === 'land' && !isEnemy(
+          e,hit));
+      if (boarding.length) {
+        boarding.forEach(e => enqueue({ type: 'BOARD_REQUESTED', entityId: e.id,
+          boatId: hit.id }));
+        return;
+      }
     }
-    if (hit && !aggressive && entities.value.some(e => e.kind === 'unit' && e.isSelected && isEnemy(e, hit))) {
-      entities.value.filter((e): e is Unit => e.kind === 'unit' && e.isSelected && isEnemy(e, hit)).forEach(unit =>
-        enqueue({ type: 'ATTACK_REQUESTED', entityId: unit.id, targetId: hit.id, queued }));
+    if (hit && !aggressive && entities.value.some(e => e.kind === 'unit' &&
+      e.isSelected &&
+      isEnemy(e, hit))) {
+      entities.value.filter((e): e is Unit => e.kind === 'unit' &&
+        e.isSelected && isEnemy(e,
+        hit)).forEach(unit =>
+        enqueue({ type: 'ATTACK_REQUESTED', entityId: unit.id, targetId: hit.id,
+          queued }));
       return;
     }
     const target = screenToWorld(sx, sy);
     const selectedUnits = entities.value.filter(
-      (entity): entity is Unit => entity.kind === 'unit' && !entity.transportId && entity.isSelected,
+      (entity): entity is Unit => entity.kind === 'unit' &&
+        !entity.transportId &&
+        entity.isSelected,
     );
     const selectedBuildings = entities.value.filter(
-      (entity): entity is Building => entity.kind === 'building' && entity.isSelected,
+      (entity): entity is Building => entity.kind === 'building' &&
+        entity.isSelected,
     );
 
     const unitDestinations = findGroupDestinations(target, selectedUnits);
@@ -375,9 +529,11 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       });
     });
 
-    selectedBuildings.forEach(building => enqueue({ type:'RALLY_REQUESTED', buildingId:building.id, target }));
+    selectedBuildings.forEach(building => enqueue({ type:'RALLY_REQUESTED',
+      buildingId:building.id, target }));
 
-    markers.value.push({ id: ++markerSeq, x: target.x, y: target.y, born: performance.now() });
+    markers.value.push({ id: ++markerSeq, x: target.x, y: target.y, born
+      : performance.now() });
   };
 
   const cleanupMarkers = () => {
@@ -385,12 +541,17 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     markers.value = markers.value.filter((marker) => now - marker.born < 900);
   };
 
+  const factionOf = (entity: Entity) => factions.value.find(
+    faction => faction.id === (entity.factionId ?? Number(entity.groupId)),
+  );
+
   const loop = (time: number) => {
     if (!lastTime) lastTime = time;
     const deltaSeconds = Math.min((time - lastTime) / 1000, 0.1);
     lastTime = time;
     updateCameraFromKeys(deltaSeconds);
-    if (gameStatus.value !== 'paused' && gameStatus.value !== 'won' && gameStatus.value !== 'lost') {
+    if (gameStatus.value !== 'paused' && gameStatus.value !== 'won' &&
+      gameStatus.value !== 'lost') {
       processFrame(deltaSeconds);
       cleanupMarkers();
     }
@@ -399,20 +560,28 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       scenarioAttackTimer += deltaSeconds;
       if (scenarioAttackTimer >= 0.8) {
         scenarioAttackTimer = 0;
-        const aliveUnits = entities.value.filter((entity): entity is Unit => entity.kind === 'unit' && !entity.transportId);
+        const aliveUnits = entities.value.filter((entity): entity is Unit =>
+          entity.kind === 'unit' && !entity.transportId);
         for (const unit of aliveUnits) {
-          const unitFaction = factions.value.find(faction => faction.id === (unit.factionId ?? Number(unit.groupId)));
+          const unitFaction = factionOf(unit);
           if (!unitFaction) continue;
           const target = aliveUnits
-            .filter(other => other.id !== unit.id && factions.value.find(f => f.id === (other.factionId ?? Number(other.groupId)))?.isEnemy !== unitFaction.isEnemy)
-            .sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0];
+            .filter(other => other.id !== unit.id && factionOf(
+              other)?.isEnemy !== unitFaction.isEnemy)
+            .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b,
+              unit))[0];
           if (target && unit.activeCommand?.type !== 'ATTACK') {
-            enqueue({ type: 'ATTACK_REQUESTED', entityId: unit.id, targetId: target.id });
+            enqueue({ type: 'ATTACK_REQUESTED', entityId: unit.id, targetId
+              : target.id });
           }
         }
       }
-      const playerAlive = entities.value.some(entity => entity.kind === 'unit' && !factions.value.find(faction => faction.id === (entity.factionId ?? Number(entity.groupId)))?.isEnemy);
-      const enemiesAlive = entities.value.some(entity => entity.kind === 'unit' && factions.value.find(faction => faction.id === (entity.factionId ?? Number(entity.groupId)))?.isEnemy);
+      const playerAlive = entities.value.some(entity =>
+        entity.kind === 'unit' &&
+        !factionOf(entity)?.isEnemy);
+      const enemiesAlive = entities.value.some(entity =>
+        entity.kind === 'unit' &&
+        factionOf(entity)?.isEnemy);
       if (!enemiesAlive) {
         gameStatus.value = 'won';
         gameMessage.value = 'Победа! Вражеские отряды уничтожены.';
@@ -437,10 +606,15 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const onKeyDown = (event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (event.code === 'Space') { event.preventDefault(); togglePause(); return; }
+    if (event.code === 'Space') {
+      event.preventDefault();
+      togglePause();
+      return;
+    }
     keys[event.key.toLowerCase()] = true;
   };
-  const onKeyUp = (event: KeyboardEvent) => { keys[event.key.toLowerCase()] = false; };
+  const onKeyUp = (event: KeyboardEvent) => { keys[event.key.toLowerCase()] =
+    false; };
   const onBlur = () => {
     for (const key in keys) keys[key] = false;
     isPanning = false;
@@ -479,8 +653,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const spawnUnit = () => {
     const building = selectedBuilding.value;
     if (!building) return;
-    spawnMessage.value = selectedProducerCount.value >= PRODUCER_LIMIT ? 'Лимит: 20 живых юнитов.' : '';
-    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon: spawnWeapon.value });
+    spawnMessage.value = selectedProducerCount.value >= PRODUCER_LIMIT
+      ? 'Лимит: 20 живых юнитов.' : '';
+    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon
+      : spawnWeapon.value });
   };
 
   const factionBaseCandidates = [
@@ -488,7 +664,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     { x: 9, y: 9 }, { x: -9, y: -9 }, { x: 0, y: 6 }, { x: 0, y: -6 },
   ];
 
-  const factionTeamId = (faction: Faction) => faction.isEnemy ? 'enemy' : 'player';
+  const factionTeamId = (faction: Faction) => faction.isEnemy ? 'enemy'
+    : 'player';
   const assignFaction = <T extends Entity>(entity: T, faction: Faction): T => {
     entity.factionId = faction.id;
     entity.groupId = factionTeamId(faction);
@@ -496,22 +673,35 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const findFactionBase = () => factionBaseCandidates.find(({ x, y }) => {
-    const tiles = [{ x, y }, { x: x + 2, y }, { x: x + 1, y: y + 1 }, { x: x + 2, y: y + 1 }];
-    return tiles.every(tile => isInsideMap(tile.x, tile.y) && getTerrainAt(tile.x, tile.y) === 'land' &&
-      !entities.value.some(entity => entity.kind === 'building' && buildingOccupiesTile(entity, tile.x, tile.y)));
+    const tiles = [{ x, y }, { x: x + 2, y }, { x: x + 1, y: y + 1 }, { x
+      : x + 2, y: y + 1 }];
+    return tiles.every(tile => isInsideMap(tile.x, tile.y) && getTerrainAt(
+      tile.x,
+      tile.y) === 'land' &&
+      !entities.value.some(entity => entity.kind === 'building' &&
+        buildingOccupiesTile(entity,
+        tile.x, tile.y)));
   });
 
   const createFactionBase = (faction: Faction) => {
     const base = findFactionBase();
     if (!base) return;
     const buildings = [
-      createBuilding(base.x, base.y, { id: 'house', name: 'Дом', sizeTiles: 1, color: faction.color }),
-      createBuilding(base.x + 2, base.y, { id: 'house', name: 'Дом', sizeTiles: 1, color: faction.color }),
+      createBuilding(base.x, base.y, { id: 'house', name: 'Дом', sizeTiles: 1,
+        color: faction.color }),
+      createBuilding(base.x + 2, base.y, { id: 'house', name: 'Дом', sizeTiles
+        : 1,
+        color: faction.color }),
     ];
-    buildings.forEach(building => enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(building, faction) }));
-    const unitPositions = [{ x: base.x + 1, y: base.y + 1 }, { x: base.x + 2, y: base.y + 1 }];
+    buildings.forEach(building => enqueue({ type: 'ENTITY_ADDED', entity
+      : assignFaction(
+      building, faction) }));
+    const unitPositions = [{ x: base.x + 1, y: base.y + 1 }, { x: base.x + 2, y
+      : base.y + 1 }];
     unitPositions.forEach((position, index) => {
-      const unit = createUnit(position.x, position.y, faction.color, 'land', index === 1 ? { weapon: 'bow' } : {});
+      const unit = createUnit(position.x, position.y, faction.color, 'land',
+        index === 1 ? {
+        weapon: 'bow' } : {});
       enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(unit, faction) });
     });
   };
@@ -519,36 +709,51 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const addFaction = () => {
     const id = nextFactionId++;
     const palette = ['#f97316', '#06b6d4', '#eab308', '#ec4899', '#a3e635'];
-    const faction: Faction = { id, name: `Фракция ${id}`, color: palette[(id - 3) % palette.length]!, isEnemy: true };
+    const faction: Faction = { id,
+      name: `Фракция ${id}`,
+      color: palette[(id - 3) % palette.length]!,
+      isEnemy: true,
+    };
     factions.value.push(faction);
     createFactionBase(faction);
     return id;
   };
 
-  const updateFaction = (id: number, changes: Partial<Pick<Faction, 'name' | 'isEnemy'>>) => {
+  const updateFaction = (id: number, changes: Partial<Pick<Faction,
+    'name' | 'isEnemy'>>) => {
     const faction = factions.value.find(item => item.id === id);
     if (!faction || id === 1 && changes.isEnemy) return;
     Object.assign(faction, changes);
     const teamId = factionTeamId(faction);
-    entities.value.filter(entity => entity.factionId === id).forEach(entity => { entity.groupId = teamId; });
+    entities.value.filter(entity => entity.factionId === id).forEach(entity => {
+      entity.groupId = teamId; });
   };
 
   const removeFaction = (id: number) => {
     if (id === 1) return;
-    const factionEntities = entities.value.filter(entity => entity.factionId === id);
-    factionEntities.forEach(entity => enqueue({ type: 'ENTITY_REMOVED', entityId: entity.id }));
+    const factionEntities = entities.value.filter(entity =>
+      entity.factionId === id);
+    factionEntities.forEach(entity => enqueue({ type: 'ENTITY_REMOVED', entityId
+      : entity.id }));
     factions.value = factions.value.filter(faction => faction.id !== id);
-    // Apply queued removals immediately so deleted factions disappear in the editor.
+    // Apply queued removals immediately so deleted factions disappear in the
+    // editor.
     if (factionEntities.length) void processFrame(0);
   };
 
   const spawnFactionUnit = (factionId: number) => {
     const faction = factions.value.find(item => item.id === factionId);
     if (!faction) return;
-    const base = entities.value.find((entity): entity is Building => entity.kind === 'building' && entity.factionId === factionId);
-    const origin = base ? { x: base.x + 1, y: base.y + 1 } : isoToWorld(cameraX.value, cameraY.value);
-    const position = findNearestTerrainTile(origin.x, origin.y, 'land', (x, y) =>
-      entities.value.some(entity => entity.kind === 'building' && buildingOccupiesTile(entity, x, y)));
+    const base = entities.value.find((entity): entity is Building =>
+      entity.kind === 'building' && entity.factionId === factionId);
+    const origin = base ? { x: base.x + 1, y: base.y + 1 } : isoToWorld(
+      cameraX.value,
+      cameraY.value);
+    const position = findNearestTerrainTile(origin.x, origin.y, 'land', (x,
+      y) =>
+      entities.value.some(entity => entity.kind === 'building' &&
+        buildingOccupiesTile(entity,
+        x, y)));
     if (!position) return;
     const unit = createUnit(position.x, position.y, faction.color);
     enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(unit, faction) });
@@ -556,19 +761,29 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
 
   const startScenario = () => {
     // Preserve the editor scene when starting/restarting a scenario.
-    // If a faction has no surviving units, restore its starting squad near its base.
+    // If a faction has no surviving units, restore its starting squad near its
+    // base.
     if (gameStatus.value === 'won' || gameStatus.value === 'lost') {
       factions.value.forEach(faction => {
-        const hasLivingUnit = entities.value.some(entity => entity.kind === 'unit' && entity.factionId === faction.id);
+        const hasLivingUnit = entities.value.some(entity =>
+          entity.kind === 'unit' &&
+          entity.factionId === faction.id);
         if (hasLivingUnit) return;
-        const base = entities.value.find((entity): entity is Building => entity.kind === 'building' && entity.factionId === faction.id);
-        const origin = base ? { x: base.x + 1, y: base.y + 1 } : { x: faction.id % 2 ? -5 : 5, y: 0 };
+        const base = entities.value.find((entity): entity is Building =>
+          entity.kind === 'building' && entity.factionId === faction.id);
+        const origin = base ? { x: base.x + 1, y: base.y + 1 } : { x
+          : faction.id % 2 ? -5 : 5,
+          y: 0 };
         for (let index = 0; index < 2; index++) {
-          const position = findNearestTerrainTile(origin.x + index, origin.y + 1, 'land', (x, y) =>
-            entities.value.some(entity => entity.kind === 'building' && buildingOccupiesTile(entity, x, y)));
+          const position = findNearestTerrainTile(origin.x + index,
+            origin.y + 1, 'land', (x, y) =>
+            entities.value.some(entity => entity.kind === 'building' &&
+              buildingOccupiesTile(
+              entity, x, y)));
           if (!position) continue;
           const unit = createUnit(position.x, position.y, faction.color);
-          enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(unit, faction) });
+          enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(unit,
+            faction) });
         }
       });
     }
@@ -580,7 +795,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
 
   const cameraWorld = computed(() => {
     const world = isoToWorld(cameraX.value, cameraY.value);
-    return { x: Math.round(world.x * 10) / 10, y: Math.round(world.y * 10) / 10 };
+    return { x: Math.round(world.x * 10) / 10, y: Math.round(
+      world.y * 10) / 10 };
   });
   const zoomDisplay = computed(() => Math.round(zoom.value * 100) / 100);
   const entityCount = computed(() => entities.value.length);
@@ -601,10 +817,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   return {
     cameraX, cameraY, zoom,
     viewportW, viewportH,
-    entities, markers, mapTiles, effects, combatVisuals, selectedBuilding, selectedProducerCount, PRODUCER_LIMIT,
-    factions, factionParticipantCount, factionUnitCounts, gameStatus, scenarioTime, gameMessage, isGameOver,
-    addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario, togglePause,
-    selectedBoat, passengerCount, disembarkSelected, BOAT_CAPACITY, unitStatus, spawnWeapon, looseFormation, holdSelected, attackMoveMode, healSelected, healMessage, spawnMessage, isAttacking,
+    entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
+      selectedProducerCount, PRODUCER_LIMIT,
+    factions, factionParticipantCount, factionUnitCounts, gameStatus,
+      scenarioTime, gameMessage,
+      isGameOver,
+    addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario,
+      togglePause,
+    selectedBoat, passengerCount, disembarkSelected, BOAT_CAPACITY, unitStatus,
+      spawnWeapon,
+      looseFormation, holdSelected, attackMoveMode, healSelected, healMessage,
+        spawnMessage,
+      isAttacking,
     selectedEntities,
     applyDamage, destroyEntity, selfDestruct,
     cameraWorld, zoomDisplay, entityCount,
