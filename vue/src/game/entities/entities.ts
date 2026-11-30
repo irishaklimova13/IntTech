@@ -79,7 +79,7 @@ export type Entity = Unit | Building;
 let nextId = 1;
 
 // Keep the existing hp/maxHp names as the single storage used by legacy code.
-const healthProperties = {
+const healthAliases = {
   hp: 100,
   maxHp: 100,
   get health(): number { return this.hp; },
@@ -95,22 +95,11 @@ const healthProperties = {
 };
 
 const healthAccessors = Object.fromEntries(
-  ['health', 'maxHealth'].map((key) => [key, Object.getOwnPropertyDescriptor(healthProperties, key)!]),
+  ['health', 'maxHealth'].map((key) => [
+    key,
+    Object.getOwnPropertyDescriptor(healthAliases, key)!,
+  ]),
 );
-
-// Object spread copies accessor values, so frame copies must restore the aliases.
-export const restoreEntityCharacteristics = <T extends Entity>(entity: T): T => {
-  Object.defineProperties(entity, healthAccessors);
-  if (entity.kind === 'unit') {
-    Object.defineProperty(entity, 'movementSpeed', {
-      enumerable: true,
-      configurable: true,
-      get(this: Unit): number { return this.speed; },
-      set(this: Unit, value: number) { this.speed = nonNegative(value, this.speed); },
-    });
-  }
-  return entity;
-};
 
 export interface UnitCharacteristics {
   weapon?: WeaponType;
@@ -124,6 +113,40 @@ export interface UnitCharacteristics {
 const nonNegative = (value: number | undefined, fallback: number): number =>
   value !== undefined && Number.isFinite(value) ? Math.max(0, value) : fallback;
 
+const movementSpeedAccessor = {
+  enumerable: true,
+  configurable: true,
+  get(this: Unit): number {
+    return this.speed;
+  },
+  set(this: Unit, value: number) {
+    this.speed = nonNegative(value, this.speed);
+  },
+};
+
+const defineEntityAliases = <T extends Entity>(entity: T): T => {
+  Object.defineProperties(entity, healthAccessors);
+  if (entity.kind === 'unit') {
+    Object.defineProperty(entity, 'movementSpeed', movementSpeedAccessor);
+  }
+  return entity;
+};
+
+// Object spread copies accessor values, so frame copies must restore the aliases.
+export const restoreEntityCharacteristics = defineEntityAliases;
+
+const resolveHealth = (
+  health: number | undefined,
+  maxHealth: number | undefined,
+  defaultMaxHealth: number,
+) => {
+  const resolvedMaxHealth = nonNegative(maxHealth, defaultMaxHealth);
+  return {
+    hp: Math.min(nonNegative(health, resolvedMaxHealth), resolvedMaxHealth),
+    maxHp: resolvedMaxHealth,
+  };
+};
+
 export const createUnit = (
   x: number,
   y: number,
@@ -131,29 +154,43 @@ export const createUnit = (
   movementType: MovementType = 'land',
   characteristics: UnitCharacteristics = {},
 ): Unit => {
-  characteristics = { ...UNIT_CHARACTERISTICS_BY_COLOR[color.toLowerCase()], ...characteristics };
-  const weapon = characteristics.weapon ?? defaultWeapon(color, movementType === 'water');
-  return Object.defineProperties({
-    weapon, stance: 'defensive',
+  const resolvedCharacteristics = {
+    ...UNIT_CHARACTERISTICS_BY_COLOR[color.toLowerCase()],
+    ...characteristics,
+  };
+  const weapon = resolvedCharacteristics.weapon ?? defaultWeapon(
+    color,
+    movementType === 'water',
+  );
+  const health = resolveHealth(
+    resolvedCharacteristics.health,
+    resolvedCharacteristics.maxHealth,
+    100,
+  );
+  return defineEntityAliases({
+    weapon,
+    stance: 'defensive',
     id: `unit_${nextId++}`,
     kind: 'unit',
-    x, y, color,
-    strength: nonNegative(characteristics.strength, 10),
-    attackSpeed: nonNegative(characteristics.attackSpeed, 1),
-    speed: nonNegative(characteristics.movementSpeed, 2.5),
-    get movementSpeed(): number { return this.speed; },
-    set movementSpeed(value: number) { this.speed = nonNegative(value, this.speed); },
+    x,
+    y,
+    color,
+    strength: nonNegative(resolvedCharacteristics.strength, 10),
+    attackSpeed: nonNegative(resolvedCharacteristics.attackSpeed, 1),
+    speed: nonNegative(resolvedCharacteristics.movementSpeed, 2.5),
+    movementSpeed: 0,
     radius: 14,
     movementType,
     attackDamage: 25,
     attackRange: WEAPONS[weapon].range,
-    hp: Math.min(nonNegative(characteristics.health, nonNegative(characteristics.maxHealth, 100)), nonNegative(characteristics.maxHealth, 100)),
-    maxHp: nonNegative(characteristics.maxHealth, 100),
+    ...health,
+    health: health.hp,
+    maxHealth: health.maxHp,
     isSelected: false,
     path: [],
     commandsQueue: [],
     activeCommand: null,
-  }, healthAccessors) as Unit;
+  } as Unit);
 };
 
 export const createBuilding = (
@@ -161,11 +198,19 @@ export const createBuilding = (
   y: number,
   characteristics: Partial<BuildingType> | string = {},
 ): Building => {
-  const options: Partial<BuildingType> & { health?: number; maxHealth?: number } = typeof characteristics === 'string'
+  const options: Partial<BuildingType> & {
+    health?: number;
+    maxHealth?: number;
+  } = typeof characteristics === 'string'
     ? { color: characteristics }
     : characteristics;
+  const health = resolveHealth(
+    options.health,
+    options.maxHealth ?? options.maxHp,
+    500,
+  );
 
-  return Object.defineProperties({
+  return defineEntityAliases({
     id: `building_${nextId++}`,
     kind: 'building',
     typeId: options.id ?? 'house',
@@ -175,14 +220,15 @@ export const createBuilding = (
     color: options.color ?? '#475569',
     sizeTiles: options.sizeTiles ?? 1,
     height3d: options.height3d ?? 28,
-    hp: Math.min(nonNegative(options.health, nonNegative(options.maxHealth ?? options.maxHp, 500)), nonNegative(options.maxHealth ?? options.maxHp, 500)),
-    maxHp: nonNegative(options.maxHealth ?? options.maxHp, 500),
+    ...health,
+    health: health.hp,
+    maxHealth: health.maxHp,
     isSelected: false,
     speed: 4,
     path: [],
     commandsQueue: [],
     activeCommand: null,
-  }, healthAccessors) as Building;
+  } as Building);
 };
 
 export const movementSpeed = (unit: Unit): number =>
