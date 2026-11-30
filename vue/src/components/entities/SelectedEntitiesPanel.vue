@@ -72,6 +72,10 @@ const entityName = (entity: Entity): string =>
   border-top: 1px solid #475569;
 }
 
+.unit-status {
+  color: #bde4ac;
+}
+
 .object-panel button {
   margin-top: 8px;
   padding: 6px 10px;
