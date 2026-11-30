@@ -169,7 +169,12 @@ const applyEvents = (entities: Entity[], events: GameEvent[], combat?: Combat) =
           delete entity.boardingTargetId;
           const command: ICommand = { type: event.attackMove ? 'ATTACK_MOVE' : 'MOVE', x: event.target.x, y: event.target.y };
           if (event.queued) {
-            if (entity.activeCommand || entity.path.length > 0) {
+            const hasActiveAction =
+              entity.activeCommand !== null ||
+              entity.path.length > 0 ||
+              Boolean(combat?.isBusy(entity.id));
+
+            if (hasActiveAction) {
               entity.commandsQueue.push(command);
             } else {
               startMoveCommand(entity, command, entities, combat);

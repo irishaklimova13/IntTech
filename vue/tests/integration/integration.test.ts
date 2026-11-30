@@ -32,6 +32,99 @@ test('Vuex frames preserve Shift move queue and normal move replaces it', () => 
   b.step(100); assert.ok(Math.abs(b.get(unit.id).x + 8) < 0.05);
 });
 
+test('three queued move commands execute strictly in sequence', () => {
+  const unit = createUnit(-8, -8);
+  const b = setup([unit]);
+
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: unit.id,
+    target: { x: -6, y: -8 },
+  });
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: unit.id,
+    target: { x: -6, y: -6 },
+    queued: true,
+  });
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: unit.id,
+    target: { x: -4, y: -6 },
+    queued: true,
+  });
+
+  b.step();
+
+  assert.equal(b.get(unit.id).commandsQueue.length, 2);
+  assert.equal(b.get(unit.id).activeCommand?.x, -6);
+  assert.equal(b.get(unit.id).activeCommand?.y, -8);
+
+  b.step(200);
+
+  assert.ok(
+    Math.hypot(b.get(unit.id).x + 4, b.get(unit.id).y + 6) < 0.05,
+    'unit should reach the final destination after completing all commands',
+  );
+
+  assert.equal(b.get(unit.id).commandsQueue.length, 0);
+  assert.equal(b.get(unit.id).activeCommand, null);
+});
+
+
+test('multiple units execute their own queued move commands independently', () => {
+  const first = createUnit(-8, -8);
+  const second = createUnit(-8, -4)
+  const b = setup([first, second]);
+
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: first.id,
+    target: { x: -6, y: -8 },
+  });
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: first.id,
+    target: { x: -4, y: -8 },
+    queued: true,
+  });
+
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: second.id,
+    target: { x: -6, y: -4},
+  });
+  b.event({
+    type: 'MOVE_REQUESTED',
+    entityId: second.id,
+    target: { x: -4, y: -4 },
+    queued: true,
+  });
+
+  b.step();
+
+  assert.equal(b.get(first.id).commandsQueue.length, 1);
+  assert.equal(b.get(second.id).commandsQueue.length, 1);
+
+  b.step(150);
+
+
+assert.ok(
+  Math.hypot(b.get(first.id).x + 4,
+  b.get(first.id).y + 8) < 0.05,
+  `FIRST UNIT did not reach destination: ${JSON.stringify(b.get(first.id))}`,
+);
+
+assert.ok(
+  Math.hypot(b.get(second.id).x + 4,
+    b.get(second.id).y + 4) < 0.05,
+  `SECOND UNIT did not reach destination: ${JSON.stringify(b.get(second.id))}`,
+);
+
+  assert.equal(b.get(first.id).activeCommand, null);
+  assert.equal(b.get(second.id).activeCommand, null);
+});
+
 test('atomic spawn events respect 20 slots and 3x3 footprints; removal frees a slot', () => {
   const building = createBuilding(-6, -6, { sizeTiles: 3, color: 'blue' });
   const b = setup([building]);
