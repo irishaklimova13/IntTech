@@ -1,4 +1,3 @@
-
 import type { GameEvent } from '../../store/game';
 
 import {
@@ -40,6 +39,14 @@ import {
 
 import { findPath } from '../movement/pathfinding';
 import { updateUnitPose } from '../presentation/unitPresentation';
+import { isWorker } from '../entities/entities';
+import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
+import type { ResourceSource, NationResourceStocks } from '../resources/resources';
+
+interface FrameResources {
+  sources: ResourceSource[];
+  stocks: NationResourceStocks;
+}
 
 type Combat = ReturnType<typeof createUnitActions>;
 
@@ -340,6 +347,18 @@ const addEntity = (
   entities.push(
     restoreEntityCharacteristics({
       ...entity,
+
+      ...(
+        entity.kind === 'unit' && entity.worker
+          ? {
+              worker: {
+                ...entity.worker,
+                cargo: { ...entity.worker.cargo },
+              },
+            }
+          : {}
+      ),
+
       path: entity.path.map((point) => ({ ...point })),
       commandsQueue: entity.commandsQueue.map(
         (command) => ({ ...command }),
@@ -449,6 +468,7 @@ const handleSpawnRequest = (
     entities,
     building,
     event.weapon,
+    event.role,
   );
 
   if (!unit || !combat) {
@@ -555,6 +575,10 @@ const handleMoveRequest = (
     return;
   }
 
+  if (isWorker(entity) && entity.worker.state !== 'idle') {
+    cancelGathering(entity);
+  }
+
   delete entity.boardingTargetId;
 
   const command: ICommand = {
@@ -599,9 +623,39 @@ const applyEvents = (
   entities: Entity[],
   events: GameEvent[],
   combat?: Combat,
+  resources?: FrameResources,
 ): void => {
   for (const event of events) {
     switch (event.type) {
+      case 'RESOURCE_ADDED': {
+        if (resources && !resources.sources.some(
+          (source) => source.id === event.resource.id,
+        )) {
+          resources.sources.push({ ...event.resource });
+        }
+        break;
+      }
+      case 'RESOURCE_REMOVED': {
+        if (resources) {
+          const index = resources.sources.findIndex(
+            (source) => source.id === event.resourceId,
+          );
+          if (index !== -1) resources.sources.splice(index, 1);
+        }
+        break;
+      }
+      case 'GATHER_REQUESTED': {
+        const unit = findUnit(entities, event.entityId);
+        const source = resources?.sources.find(
+          (item) => item.id === event.resourceId,
+        );
+        if (unit && source && assignGathering(unit, source)) {
+          combat?.cancel(unit);
+          delete unit.boardingTargetId;
+        }
+        break;
+      }
+
       case 'ENTITY_ADDED':
         addEntity(entities, event.entity);
         break;
@@ -631,6 +685,11 @@ const applyEvents = (
           boat &&
           requestBoard(entities, unit, boat)
         ) {
+          if (isWorker(unit)) {
+            const boardingPath = unit.path;
+            cancelGathering(unit);
+            unit.path = boardingPath;
+          }
           combat?.cancel(unit);
         }
 
@@ -670,6 +729,10 @@ const applyEvents = (
 
       case 'HOLD_REQUESTED': {
         const unit = findUnit(entities, event.entityId);
+
+        if (unit && isWorker(unit)) {
+          cancelGathering(unit);
+        }
 
         if (unit && combat) {
           combat.hold(unit);
@@ -1006,6 +1069,17 @@ const cloneFrameEntity = (entity: Entity): Entity =>
         : {}
     ),
 
+    ...(
+      entity.kind === 'unit' && entity.worker
+        ? {
+            worker: {
+              ...entity.worker,
+              cargo: { ...entity.worker.cargo },
+            },
+          }
+        : {}
+    ),
+
     path: entity.path.map(
       (point) => ({ ...point }),
     ),
@@ -1024,6 +1098,7 @@ export const advanceFrame = (
   pendingEvents: GameEvent[],
   deltaSeconds: number,
   combat?: Combat,
+  resources?: FrameResources,
 ): Entity[] => {
   // Prepare the next frame state.
   const entities = currentEntities.map(cloneFrameEntity);
@@ -1031,7 +1106,7 @@ export const advanceFrame = (
   combat?.setEntities(entities);
 
   // Process all pending game events.
-  applyEvents(entities, pendingEvents, combat);
+  applyEvents(entities, pendingEvents, combat, resources);
 
   const dt = Math.max(
     0,
@@ -1041,6 +1116,9 @@ export const advanceFrame = (
   // Update gameplay systems.
   updateTransports(entities, combat);
   combat?.tick(dt);
+  if (resources) {
+    updateGathering(entities, resources.sources, resources.stocks, dt, findUnitPath);
+  }
   advanceMovement(entities, dt, combat);
   resolveEntityCollisions(entities);
   updateTransports(entities, combat);

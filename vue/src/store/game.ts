@@ -1,8 +1,7 @@
-
 import type { Module } from 'vuex';
 
 import type { WeaponType } from '../game/combat/weapons';
-import type { Entity } from '../game/entities/entities';
+import type { Entity, UnitRole } from '../game/entities/entities';
 
 import { advanceFrame } from '../game/core/frame';
 
@@ -17,6 +16,11 @@ import {
 } from '../game/combat/combatVisuals';
 
 import { getMapTiles, type MapTile } from '../game/map/terrain';
+
+import type {
+  ResourceSource,
+  NationResourceStocks,
+} from '../game/resources/resources';
 
 export type GameEventPayload =
   | {
@@ -43,6 +47,7 @@ export type GameEventPayload =
       type: 'SPAWN_REQUESTED';
       buildingId: string;
       weapon?: WeaponType;
+      role?: UnitRole;
     }
   | {
       type: 'ATTACK_REQUESTED';
@@ -72,6 +77,19 @@ export type GameEventPayload =
       type: 'HEAL_REQUESTED';
       entityId: string;
       queued?: boolean;
+    }
+  | {
+      type: 'GATHER_REQUESTED';
+      entityId: string;
+      resourceId: string;
+    }
+  | {
+      type: 'RESOURCE_ADDED';
+      resource: ResourceSource;
+    }
+  | {
+      type: 'RESOURCE_REMOVED';
+      resourceId: string;
     };
 
 export type GameEvent = GameEventPayload & { id: number };
@@ -81,6 +99,8 @@ export interface GameState {
   combatVisuals: CombatVisual[];
   mapTiles: MapTile[];
   entities: Entity[];
+  resourceSources: ResourceSource[];
+  nationResourceStocks: NationResourceStocks;
   events: GameEvent[];
   nextEventId: number;
 }
@@ -124,6 +144,8 @@ const game: Module<GameState, Record<string, unknown>> = {
     combatVisuals: [],
     mapTiles: getMapTiles(),
     entities: [],
+    resourceSources: [],
+    nationResourceStocks: {},
     events: [],
     nextEventId: 1,
   }),
@@ -132,6 +154,11 @@ const game: Module<GameState, Record<string, unknown>> = {
     mapTiles: (state) => state.mapTiles,
 
     entities: (state) => state.entities,
+
+    resourceSources: (state) => state.resourceSources,
+
+    nationResourceStocks: (state) =>
+      state.nationResourceStocks,
 
     pendingEvents: (state) => state.events,
 
@@ -175,11 +202,15 @@ const game: Module<GameState, Record<string, unknown>> = {
       runtime.visuals.tick(dt);
 
       state.entities = advanceFrame(
-        state.entities,
-        state.events,
-        deltaSeconds,
-        runtime.actions,
-      );
+      state.entities,
+      state.events,
+      deltaSeconds,
+      runtime.actions,
+      {
+        sources: state.resourceSources,
+        stocks: state.nationResourceStocks,
+      },
+    );
 
       state.events = [];
     },
@@ -190,6 +221,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.effects = {};
       state.combatVisuals = [];
       state.entities = [];
+      state.resourceSources = [];
+      state.nationResourceStocks = {};
       state.events = [];
     },
   },

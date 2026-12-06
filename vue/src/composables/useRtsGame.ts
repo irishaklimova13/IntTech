@@ -6,6 +6,7 @@ import { PRODUCER_LIMIT, producerCount,
 import {
   createBuilding,
   createUnit,
+  isWorker,
   type Entity,
   type Unit,
   type Building,
@@ -25,13 +26,16 @@ import { buildingOccupiesTile,
 
 import { passengersOf, BOAT_CAPACITY } from '../game/movement/transports';
 import type { WeaponType } from '../game/combat/weapons';
-import { createStartingEntities } from '../game/scenarios/startingScene';
+import { createStartingEntities, createStartingResources } from '../game/scenarios/startingScene';
+import type { ResourceSource } from '../game/resources/resources';
 
 export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   : Store<any>) => {
   const store = suppliedStore ?? useStore();
   const gameState = computed(() => (store.state as { game: GameState }).game);
   const entities = computed(() => gameState.value.entities);
+  const resourceSources = computed(() => gameState.value.resourceSources);
+  const nationResourceStocks = computed(() => gameState.value.nationResourceStocks);
 
   type Faction = { id: number; name: string; color: string; isEnemy: boolean };
   type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost';
@@ -110,6 +114,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     if ((effect?.healing ?? 0) > 0) return 'Лечится';
     if (effect?.engaged) return 'В бою';
     if (unit.pose?.moving) return 'Перемещается';
+    if (isWorker(unit)) {
+      const labels = { idle: 'Ожидает приказ', movingToResource: 'Идёт к ресурсу', gathering: 'Добывает', movingToWarehouse: 'Несёт ресурс на склад', unloading: 'Разгружает' };
+      return labels[unit.worker.state];
+    }
     if (unit.stance === 'hold') return 'Держит позицию';
     return 'Ожидает приказ';
   };
@@ -294,6 +302,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
       if (hitTest(entity, sx, sy)) return entity;
     }
     return null;
+  };
+
+  const getResourceAt = (sx: number, sy: number): ResourceSource | null => {
+    const target = screenToWorld(sx, sy);
+    return resourceSources.value.find(source =>
+      source.amount > 0 && Math.hypot(source.x - target.x, source.y - target.y) <= 0.65,
+    ) ?? null;
   };
 
   const selectionIds = (additive: boolean) => new Set(
@@ -505,6 +520,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     const aggressive = withAttack || attackMoveMode.value;
     attackMoveMode.value = false;
     const hit = getEntityAt(sx, sy);
+    const resource = getResourceAt(sx, sy);
+    if (!hit && resource && !aggressive) {
+      const workers = entities.value.filter(unit =>
+        isWorker(unit) && unit.isSelected && !unit.transportId && unit.health > 0,
+      );
+      if (workers.length) {
+        workers.forEach(unit => enqueue({
+          type: 'GATHER_REQUESTED', entityId: unit.id, resourceId: resource.id,
+        }));
+        return;
+      }
+    }
     if (hit?.kind === 'unit' && hit.movementType === 'water') {
       const boarding = entities.value.filter((e): e is Unit =>
         e.kind === 'unit' &&
@@ -545,7 +572,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
         type: 'MOVE_REQUESTED',
         entityId: unit.id,
         target: destination,
-        queued, attackMove: aggressive,
+        queued, attackMove: aggressive && !isWorker(unit),
       });
     });
 
@@ -578,12 +605,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
   // buildings keep a group in the fight, so razing an enemy camp is part of
   // finishing him exactly like destroying his last soldier.
   const groupKeyOf = (entity: Entity): string => {
-    const faction = factionOf(entity);
+  const faction = factionOf(entity);
+
     if (faction) return factionTeamId(faction);
-    // Entities whose faction no longer exists still occupy the map: count each of
-    // them as its own group instead of silently folding them into the player's.
-    return entity.groupId ?? `unaffiliated-${entity.id}`;
-  };
+
+  // Entities whose faction no longer exists still occupy the map.
+      return String(entity.groupId ?? `unaffiliated-${entity.id}`);
+    };
 
   const livingGroups = () => new Set(entities.value.map(groupKeyOf));
 
@@ -620,6 +648,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
         const aliveUnits = entities.value.filter((entity): entity is Unit =>
           entity.kind === 'unit' && !entity.transportId);
         for (const unit of aliveUnits) {
+          if (isWorker(unit)) continue;
           const unitFaction = factionOf(unit);
           if (!unitFaction) continue;
           const target = aliveUnits
@@ -679,6 +708,11 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
       entity.groupId = entity.factionId === 1 ? 'player' : 'enemy';
       enqueue({ type: 'ENTITY_ADDED', entity });
     });
+    createStartingResources().forEach(resource => {
+      if (isInsideMap(resource.x, resource.y) && getTerrainAt(resource.x, resource.y) === 'land') {
+        enqueue({ type: 'RESOURCE_ADDED', resource });
+      }
+    });
     gameStatus.value = 'ready';
     scenarioTime.value = 0;
 
@@ -709,6 +743,21 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
       ? 'Лимит: 20 живых юнитов.' : '';
     enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon
       : spawnWeapon.value });
+  };
+
+  const spawnWorker = () => {
+    if (ordersBlocked()) {
+      spawnMessage.value = 'Пауза: набор недоступен.';
+      return;
+    }
+    const building = selectedBuilding.value;
+    if (!building || building.spawnType === 'water') return;
+    if (selectedProducerCount.value >= PRODUCER_LIMIT) {
+      spawnMessage.value = 'Лимит: 20 живых юнитов.';
+      return;
+    }
+    spawnMessage.value = '';
+    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' });
   };
 
   const factionBaseCandidates = [
@@ -877,6 +926,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     canCommand,
     viewportW, viewportH,
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
+    resourceSources, nationResourceStocks, getResourceAt,
       selectedProducerCount, PRODUCER_LIMIT,
     factions, factionParticipantCount, factionUnitCounts, gameStatus,
       scenarioTime, gameMessage,
@@ -893,7 +943,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?
     cameraWorld, zoomDisplay, entityCount,
     screenToIso, isoToScreen, worldToScreen, screenToWorld,
     selectAt, selectInBox, commandMoveTo,
-    zoomAt, resetCamera, spawnUnit, canPlaceBuilding, placeBuilding,
+    zoomAt, resetCamera, spawnUnit, spawnWorker, canPlaceBuilding, placeBuilding,
     beginPan, movePan, endPan,
     init, destroy,
   };
