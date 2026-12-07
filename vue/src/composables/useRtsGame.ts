@@ -10,6 +10,7 @@ import {
   combatDistance,
   findSpawnPosition,
   isEnemy,
+  isFriendly,
   PRODUCER_LIMIT,
   producerCount,
   type CombatDiplomacy,
@@ -66,13 +67,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   });
   const getRelation = (first: FactionId, second: FactionId): FactionRelation | undefined =>
     getFactionRelation(factionRelations.value, factions.value, first, second);
-  const setFactionRelation = (
-    first: FactionId,
-    second: FactionId,
-    relation: FactionRelation,
-  ) => {
-    store.commit('game/SET_FACTION_RELATION', { first, second, relation });
-  };
   const gameStatus = ref<GameStatus>('ready');
   const scenarioTime = ref(0);
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
@@ -80,6 +74,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const isGameOver = computed(() => gameStatus.value === 'won' ||
     gameStatus.value === 'lost');
   const canSpawnFactionUnits = computed(() => gameStatus.value === 'ready');
+  const canConfigureRelations = computed(() => gameStatus.value === 'ready');
   // Gameplay orders are accepted only while a scene is actually simulated: the
   // editor scene ('ready') and a running scenario. A pause must not buffer a
   // burst of orders that would fire all at once on resume.
@@ -507,7 +502,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (hit?.kind === 'unit' && hit.movementType === 'water') {
       const boarding = entities.value.filter((e): e is Unit => e.kind === 'unit' &&
         e.isSelected && !e.transportId && e.movementType === 'land' &&
-        !isEnemy(e, hit, currentDiplomacy));
+        isFriendly(e, hit, currentDiplomacy));
       if (boarding.length) {
         boarding.forEach(e => enqueue({ type: 'BOARD_REQUESTED', entityId: e.id,
           boatId: hit.id }));
@@ -890,6 +885,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const updateFaction = (id: FactionId, changes: FactionChanges) => {
+    if (changes.isEnemy !== undefined && !canConfigureRelations.value) {
+      if (changes.name === undefined) return;
+      store.commit('game/UPDATE_FACTION', {
+        id,
+        changes: { name: changes.name },
+      });
+      return;
+    }
     store.commit('game/UPDATE_FACTION', { id, changes });
   };
 
@@ -995,8 +998,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     resourceSources, nationResourceStocks, getResourceAt,
     selectedProducerCount, PRODUCER_LIMIT,
     factions, factionRelations, playerFactionId, factionParticipantCount,
-    factionUnitCounts, gameStatus, canSpawnFactionUnits,
-    getRelation, setFactionRelation, evaluateOutcome,
+    factionUnitCounts, gameStatus, canSpawnFactionUnits, canConfigureRelations,
+    getRelation, evaluateOutcome,
     scenarioTime, gameMessage, factionPlacementMessage,
     isGameOver,
     addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario,
