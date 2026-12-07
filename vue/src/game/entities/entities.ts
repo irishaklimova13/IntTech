@@ -155,10 +155,22 @@ const movementSpeedAccessor = {
   },
 };
 
+const attackDamageAccessor = {
+  enumerable: true,
+  configurable: true,
+  get(this: Unit): number {
+    return this.strength;
+  },
+  set(this: Unit, value: number) {
+    this.strength = nonNegative(value, this.strength);
+  },
+};
+
 const defineEntityAliases = <T extends Entity>(entity: T): T => {
   Object.defineProperties(entity, healthAccessors);
   if (entity.kind === 'unit') {
     Object.defineProperty(entity, 'movementSpeed', movementSpeedAccessor);
+    Object.defineProperty(entity, 'attackDamage', attackDamageAccessor);
   }
   return entity;
 };
@@ -198,6 +210,7 @@ export const createUnit = (
     resolvedCharacteristics.maxHealth,
     100,
   );
+  const strength = nonNegative(resolvedCharacteristics.strength, 10);
   return defineEntityAliases({
     weapon,
     stance: 'defensive',
@@ -206,13 +219,13 @@ export const createUnit = (
     x,
     y,
     color,
-    strength: nonNegative(resolvedCharacteristics.strength, 10),
+    strength,
     attackSpeed: nonNegative(resolvedCharacteristics.attackSpeed, 1),
     speed: nonNegative(resolvedCharacteristics.movementSpeed, 2.5),
     movementSpeed: 0,
     radius: 14,
     movementType,
-    attackDamage: 25,
+    attackDamage: strength,
     attackRange: WEAPONS[weapon].range,
     ...health,
     health: health.hp,
