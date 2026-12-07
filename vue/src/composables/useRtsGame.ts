@@ -4,8 +4,10 @@ import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
 import {
   allowedWeaponsForBuilding,
   canBuildingSpawn,
+  canReachBuilding,
   canSpawnCombatFromBuilding,
   canSpawnWorkerFromBuilding,
+  combatDistance,
   findSpawnPosition,
   isEnemy,
   PRODUCER_LIMIT,
@@ -600,6 +602,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
+  // Wall to wall distance: a camp is measured by its footprint and not by its
+  // centre, so a fighter standing next to a granary does not walk past it towards a
+  // hut in the open field.
+  const closestTo = (unit: Unit, candidates: Entity[]): Entity | undefined => candidates
+    .slice()
+    .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second))[0];
+
   const assignAiScenarioTargets = () => {
     const currentDiplomacy = diplomacy();
     const aliveEntities = entities.value.filter(
@@ -631,13 +640,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         }
       }
 
-      const rivalUnit = aliveUnits
-        .filter((other) => other.id !== unit.id && isEnemy(unit, other, currentDiplomacy))
-        .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b, unit))[0];
+      const rivalUnit = closestTo(unit, aliveUnits.filter(
+        (other) => other.id !== unit.id && isEnemy(unit, other, currentDiplomacy),
+      ));
 
-      const rivalTarget: Entity | undefined = rivalUnit ?? aliveBuildings
-        .filter((building) => isEnemy(unit, building, currentDiplomacy))
-        .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b, unit))[0];
+      // A camp nobody can walk up to is not a target: an army watching a camp across
+      // the river leaves the scenario running forever.
+      const rivalCamp = closestTo(unit, aliveBuildings.filter(
+        (building) =>
+          isEnemy(unit, building, currentDiplomacy) &&
+          canReachBuilding(unit, building, aliveEntities),
+      ));
+      const rivalTarget: Entity | undefined = rivalUnit ?? rivalCamp;
 
       if (rivalTarget) {
         enqueue({

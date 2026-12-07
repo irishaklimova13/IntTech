@@ -545,7 +545,11 @@ const handleAttackOrHealRequest = (
 
   if (event.type === 'ATTACK_REQUESTED') {
     unit.commandsQueue = [];
-    combat.cancel(unit);
+    // Re-issuing an order against the target a fighter is already swinging at must not
+    // discard the prepared blow: cancelling leaves the paid cooldown behind.
+    if (!combat.isAttacking(unit.id, event.targetId)) {
+      combat.cancel(unit);
+    }
   }
 
   startMoveCommand(unit, command, entities, combat);

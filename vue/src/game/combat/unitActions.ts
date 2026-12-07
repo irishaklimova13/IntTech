@@ -3,6 +3,7 @@ import {
   isWorker,
   type Entity,
   type Unit,
+  type Building,
 } from '../entities/entities';
 import {
   canTraverseTerrain,
@@ -185,6 +186,51 @@ const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
   return candidates;
 };
 
+/** A tile the fighter may not stand on: water for infantry, any building footprint. */
+const blocksTile = (
+  entities: Entity[],
+  unit: Pick<Unit, 'movementType'>,
+  x: number,
+  y: number,
+): boolean =>
+  !canTraverseTerrain(x, y, unit.movementType) ||
+  entities.some(
+    (entity) =>
+      entity.kind === 'building' &&
+      distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
+  );
+
+// A camp ringed by water offers plenty of attack points and not one reachable of
+// them, so the siege check only probes the handful of tiles nearest the fighter.
+const SIEGE_PROBES = 6;
+
+/**
+ * Whether a fighter can walk up to a building, that is reach a tile he can swing
+ * from. Soldiers watching a camp across a river besiege nothing: they only hold a
+ * target nobody will ever storm, and the scenario would never end.
+ */
+export const canReachBuilding = (
+  unit: Unit,
+  building: Building,
+  entities: Entity[],
+): boolean => {
+  const distance = (point: Point) => Math.hypot(unit.x - point.x, unit.y - point.y);
+
+  return buildApproachCandidates(unit, building)
+    .filter((point) => !blocksTile(entities, unit, point.x, point.y))
+    .sort((first, second) => distance(first) - distance(second))
+    .slice(0, SIEGE_PROBES)
+    .some(
+      (point) =>
+        distance(point) < BUILDING_CLEARANCE ||
+        findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
+          if (x === Math.round(point.x) && y === Math.round(point.y)) return false;
+          if (x === Math.round(unit.x) && y === Math.round(unit.y)) return false;
+          return blocksTile(entities, unit, x, y);
+        }).length > 0,
+    );
+};
+
 export function createUnitActions(
   initialEntities: Entity[],
   effects: Record<string, UnitEffects>,
@@ -238,12 +284,7 @@ export function createUnitActions(
     });
 
   const isTileBlocked = (unit: Unit, x: number, y: number): boolean =>
-    !canTraverseTerrain(x, y, unit.movementType) ||
-    entities.some(
-      (entity) =>
-        entity.kind === 'building' &&
-        distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
-    );
+    blocksTile(entities, unit, x, y);
 
   const hasClearShot = (unit: Unit, target: Entity): boolean => {
     if (!rangedWeapon(unit.weapon)) {
@@ -522,6 +563,19 @@ export function createUnitActions(
         combatDistance(unit, entity) <= AGGRO_RANGE,
     );
 
+  /** Enemy buildings within reach of an idle fighter, the closest one first. */
+  const campsNearby = (unit: Unit, range: number): Entity[] =>
+    entities
+      .filter(
+        (entity): entity is Building =>
+          entity.kind === 'building' &&
+          entity.hp > 0 &&
+          hostile(unit, entity) &&
+          combatDistance(unit, entity) <= range &&
+          !ignored.has(`${unit.id}:${entity.id}`),
+      )
+      .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second));
+
   const heal = (unit: Unit): boolean => {
     const state = medicine(unit);
     if (
@@ -668,7 +722,7 @@ export function createUnitActions(
       }
 
       const scanRange = Math.max(AGGRO_RANGE, unit.attackRange);
-      const enemies = entities
+      const soldiers = entities
         .filter(
           (entity): entity is Unit =>
             entity.kind === 'unit' &&
@@ -680,8 +734,12 @@ export function createUnitActions(
             !ignored.has(`${unit.id}:${entity.id}`),
         )
         .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second));
+      // Defenders are fought first: a camp is stormed only once nobody guards it.
+      const camps = soldiers.length > 0 || unit.stance === 'hold'
+        ? []
+        : campsNearby(unit, scanRange);
 
-      for (const enemy of enemies) {
+      for (const enemy of [...soldiers, ...camps]) {
         if (inRange(unit, enemy) || approach(unit, enemy).length > 0) {
           begin(unit, enemy, true);
           break;
@@ -888,7 +946,8 @@ export function createUnitActions(
       (medicines.get(id)?.drinking ?? 0) > 0,
     tick,
     effect,
-    isAttacking: (id: string) => orders.has(id),
+    isAttacking: (id: string, targetId?: string) => orders.has(id) &&
+      (targetId === undefined || orders.get(id)?.targetId === targetId),
     getAttackSlot: (id: string) => slots.get(id)?.point,
   };
 }
