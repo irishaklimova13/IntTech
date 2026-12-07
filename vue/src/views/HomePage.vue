@@ -1,18 +1,23 @@
 <template>
   <div class="rts-container">
-    <GameControls
+    <GameControls :game="game" />
+
+    <div class="play-area">
+      <ScenarioPanel :game="game" />
+      <GameField
+        :game="game"
+        :selected-building-type="selectedBuildingType"
+        @cancel-building="cancelBuilding"
+      />
+    </div>
+
+    <BottomCommandBar
       :game="game"
       :building-types="BUILDING_TYPES"
       :is-build-menu-open="isBuildMenuOpen"
       :selected-building-type="selectedBuildingType"
       @toggle-build-menu="toggleBuildMenu"
       @select-building="selectBuildingType"
-    />
-    <ScenarioPanel :game="game" />
-    <GameField
-      :game="game"
-      :selected-building-type="selectedBuildingType"
-      @cancel-building="cancelBuilding"
     />
   </div>
 </template>
@@ -22,6 +27,7 @@ import { ref } from 'vue';
 import { useRtsGame } from '../composables/useRtsGame';
 import type { BuildingType } from '../game/entities/entities';
 import { BUILDING_TYPES } from '../game/entities/buildings';
+import BottomCommandBar from '../components/game/BottomCommandBar.vue';
 import GameControls from '../components/game/GameControls.vue';
 import GameField from '../components/game/GameField.vue';
 import ScenarioPanel from '../components/game/ScenarioPanel.vue';
@@ -41,6 +47,7 @@ const toggleBuildMenu = () => {
 
 const selectBuildingType = (type: BuildingType) => {
   selectedBuildingType.value = type;
+  isBuildMenuOpen.value = false;
 };
 </script>
 
@@ -55,5 +62,13 @@ const selectBuildingType = (type: BuildingType) => {
   color: #f8fafc;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   user-select: none;
+}
+
+.play-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
 }
 </style>

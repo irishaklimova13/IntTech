@@ -1,15 +1,20 @@
 import type { Entity, Unit } from '../entities/entities';
 import { canTraverseTerrain, getMapTiles } from '../map/terrain';
 import { distanceFromBuildingFootprint } from '../entities/buildings';
+import { isFriendly, type CombatDiplomacy } from '../combat/hostility';
 import type { createUnitActions } from '../combat/unitActions';
 export const BOAT_CAPACITY = 4;
 export const passengersOf = (entities: Entity[], id: string) => entities.filter((e): e is Unit => e.kind === 'unit' && e.transportId === id && e.hp > 0);
-const friends = (a: Entity, b: Entity) => (a.groupId ?? a.color) === (b.groupId ?? b.color);
 const freeLand = (entities: Entity[], x: number, y: number, ignoreId?: string) => canTraverseTerrain(x,y,'land') &&
   !entities.some(e => e.id !== ignoreId && (e.kind === 'building' ? distanceFromBuildingFootprint(x,y,e) < .8 : !e.transportId && Math.hypot(e.x-x,e.y-y) < .82));
 
-export function requestBoard(entities: Entity[], unit: Unit, boat: Unit) {
-  if (unit.movementType !== 'land' || boat.movementType !== 'water' || unit.transportId || !friends(unit,boat) || unit.hp <= 0 || boat.hp <= 0) return false;
+export function requestBoard(
+  entities: Entity[],
+  unit: Unit,
+  boat: Unit,
+  diplomacy?: CombatDiplomacy,
+) {
+  if (unit.movementType !== 'land' || boat.movementType !== 'water' || unit.transportId || !isFriendly(unit, boat, diplomacy) || unit.hp <= 0 || boat.hp <= 0) return false;
   const reserved = entities.filter(e => e.kind === 'unit' && (e.transportId === boat.id || e.boardingTargetId === boat.id) && e.id !== unit.id).length;
   if (reserved >= BOAT_CAPACITY) return false;
   unit.boardingTargetId = boat.id;
@@ -27,7 +32,11 @@ export function disembark(entities: Entity[], boat: Unit) {
   }
   return count;
 }
-export function updateTransports(entities: Entity[], combat?: ReturnType<typeof createUnitActions>) {
+export function updateTransports(
+  entities: Entity[],
+  combat?: ReturnType<typeof createUnitActions>,
+  diplomacy?: CombatDiplomacy,
+) {
   for (const unit of entities) {
     if (unit.kind !== 'unit') continue;
     if (unit.transportId) {
@@ -43,7 +52,7 @@ export function updateTransports(entities: Entity[], combat?: ReturnType<typeof 
     }
     if (!unit.boardingTargetId) continue;
     const boat = entities.find((e): e is Unit => e.kind === 'unit' && e.id === unit.boardingTargetId && e.hp > 0);
-    if (!boat || !friends(unit, boat)) { delete unit.boardingTargetId; continue; }
+    if (!boat || !isFriendly(unit, boat, diplomacy)) { delete unit.boardingTargetId; continue; }
     if (Math.hypot(unit.x-boat.x,unit.y-boat.y) <= 2.4 && passengersOf(entities,boat.id).length < BOAT_CAPACITY) {
       combat?.cancel(unit); unit.transportId = boat.id; delete unit.boardingTargetId;
       unit.x = boat.x; unit.y = boat.y; unit.path = []; unit.isSelected = false;

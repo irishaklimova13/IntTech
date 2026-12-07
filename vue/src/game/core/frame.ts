@@ -34,6 +34,7 @@ import {
 
 import {
   spawnFromBuilding,
+  type CombatDiplomacy,
   type createUnitActions,
 } from '../combat/unitActions';
 
@@ -48,6 +49,7 @@ interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
   factionIds?: ReadonlySet<FactionId>;
+  diplomacy?: CombatDiplomacy;
 }
 
 type Combat = ReturnType<typeof createUnitActions>;
@@ -685,7 +687,7 @@ const applyEvents = (
         if (
           unit &&
           boat &&
-          requestBoard(entities, unit, boat)
+          requestBoard(entities, unit, boat, resources?.diplomacy)
         ) {
           if (isWorker(unit)) {
             const boardingPath = unit.path;
@@ -1106,6 +1108,7 @@ export const advanceFrame = (
   const entities = currentEntities.map(cloneFrameEntity);
 
   combat?.setEntities(entities);
+  combat?.setDiplomacy(resources?.diplomacy);
 
   // Process all pending game events.
   applyEvents(entities, pendingEvents, combat, resources);
@@ -1116,7 +1119,7 @@ export const advanceFrame = (
   );
 
   // Update gameplay systems.
-  updateTransports(entities, combat);
+  updateTransports(entities, combat, resources?.diplomacy);
   combat?.tick(dt);
   if (resources) {
     updateGathering(
@@ -1125,7 +1128,7 @@ export const advanceFrame = (
   }
   advanceMovement(entities, dt, combat);
   resolveEntityCollisions(entities);
-  updateTransports(entities, combat);
+  updateTransports(entities, combat, resources?.diplomacy);
 
   // Update unit presentation using the previous frame.
   const previous = new Map(
