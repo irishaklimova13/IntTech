@@ -40,8 +40,13 @@
         class="resource-source"
         :style="positionStyle(resource.left, resource.top)"
       >
-        <span class="resource-icon" :class="`resource-${resource.type}`">{{ resourceIcons[resource.type] }}</span>
-        <span class="resource-label">{{ RESOURCE_NAMES[resource.type] }}: {{ resource.amount }}</span>
+        <span
+          class="resource-icon"
+          :class="`resource-${resource.type}`"
+        >{{ resourceIcons[resource.type] }}</span>
+        <span class="resource-label">{{
+          RESOURCE_NAMES[resource.type]
+        }}: {{ resource.amount }}</span>
       </div>
 
       <svg class="paths-layer" width="100%" height="100%">
@@ -172,8 +177,14 @@
           :hit="(effects[view.id]?.hit ?? 0) > 0"
           :color="view.ent.color"
         />
-        <span v-if="view.ent.kind === 'unit' && view.ent.role === 'worker'" class="entity-role">Рабочий</span>
-        <span v-if="view.ent.kind === 'building' && view.ent.typeId === 'warehouse'" class="entity-role">Склад</span>
+        <span
+          v-if="view.ent.kind === 'unit' && view.ent.role === 'worker'"
+          class="entity-role"
+        >Рабочий</span>
+        <span
+          v-if="view.ent.kind === 'building' && view.ent.typeId === 'warehouse'"
+          class="entity-role"
+        >Склад</span>
         <div
           v-if="showHealth(view.ent)"
           class="health"
@@ -294,10 +305,18 @@ const positionStyle = (left: number, top: number): CSSProperties => ({
   top: `${top}px`,
 });
 
-const resourceIcons = { wood: '🌲', stone: '🪨', ore: '⛏', gold: '🟡' } as const;
+const resourceIcons = {
+  wood: '🌲',
+  stone: '🪨',
+  ore: '⛏',
+  gold: '🟡',
+} as const;
 const resourceViews = computed(() => props.game.resourceSources.value
   .filter(resource => resource.amount > 0)
-  .map(resource => ({ ...resource, ...screenPosition(resource.x, resource.y) })));
+  .map(resource => ({
+    ...resource,
+    ...screenPosition(resource.x, resource.y),
+  })));
 
 const decoration = landscapeDecor();
 const decorViews = computed(() => decoration.map((item) => ({
@@ -641,6 +660,7 @@ onUnmounted(() => {
   height: 0;
   pointer-events: none;
 }
+
 .resource-icon {
   position: absolute;
   left: -13px;
@@ -654,10 +674,21 @@ onUnmounted(() => {
   background: #24352b;
   font-size: 17px;
 }
-.resource-stone { background: #52525b; }
-.resource-ore { background: #475569; }
-.resource-gold { background: #854d0e; }
-.resource-label, .entity-role {
+
+.resource-stone {
+  background: #52525b;
+}
+
+.resource-ore {
+  background: #475569;
+}
+
+.resource-gold {
+  background: #854d0e;
+}
+
+.resource-label,
+.entity-role {
   position: absolute;
   left: 0;
   top: 14px;
@@ -670,7 +701,9 @@ onUnmounted(() => {
   font-size: 10px;
   pointer-events: none;
 }
-.entity-role { top: 6px; }
+.entity-role {
+  top: 6px;
+}
 
 .paths-layer {
   position: absolute;
