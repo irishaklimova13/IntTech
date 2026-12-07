@@ -1,7 +1,7 @@
 import type { Module } from 'vuex';
 
 import type { WeaponType } from '../game/combat/weapons';
-import type { Entity, UnitRole } from '../game/entities/entities';
+import type { Entity, UnitRole, TerrainType, ResourceType } from '../game/entities/entities';
 
 import { advanceFrame } from '../game/core/frame';
 
@@ -15,7 +15,15 @@ import {
   type CombatVisual,
 } from '../game/combat/combatVisuals';
 
-import { getMapTiles, type MapTile } from '../game/map/terrain';
+import {
+  createDefaultMap,
+  getTerrainAt,
+  canTraverseTerrain,
+  setActiveMap,
+  type MapTile,
+} from '../game/map/terrain';
+
+import type { MapModel } from '../game/map/mapModel';
 import { createInitialFactions, factionTeamId } from '../game/nations/factions';
 import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
 import {
@@ -31,6 +39,31 @@ import {
   type ResourceSource,
   type NationResourceStocks,
 } from '../game/resources/resources';
+
+import { canAddEntity } from '../game/movement/collision';
+import { buildingOccupiesTile } from '../game/entities/buildings';
+import { restoreEntityCharacteristics } from '../game/entities/entities';
+
+const occupies = (entity: Entity, x: number, y: number): boolean =>
+  entity.kind === 'building' ? buildingOccupiesTile(entity, x, y)
+    : Math.round(entity.x) === x && Math.round(entity.y) === y;
+
+const validEditorEntity = (state: GameState, entity: Entity): boolean => {
+  setActiveMap(state.map);
+  if (!Number.isInteger(entity.x) || !Number.isInteger(entity.y)) return false;
+  if (!state.factions.some(faction => faction.id === entity.factionId)) return false;
+  if (!canAddEntity(entity, state.entities.filter(item => item.id !== entity.id))) return false;
+  if (state.resourceSources.some(item => occupies(entity, item.x, item.y))) return false;
+  if (entity.kind === 'unit') {
+    return canTraverseTerrain(entity.x, entity.y, entity.movementType);
+  }
+  for (let x = entity.x; x < entity.x + entity.sizeTiles; x++) {
+    for (let y = entity.y; y < entity.y + entity.sizeTiles; y++) {
+      if (getTerrainAt(x, y) !== 'land') return false;
+    }
+  }
+  return true;
+};
 
 export type GameEventPayload =
   | {
@@ -113,6 +146,7 @@ export interface GameState {
   nextFactionId: FactionId;
   effects: Record<string, UnitEffects>;
   combatVisuals: CombatVisual[];
+  map: MapModel;
   mapTiles: MapTile[];
   entities: Entity[];
   resourceSources: ResourceSource[];
@@ -193,19 +227,28 @@ const runtimeFor = (
 const game: Module<GameState, Record<string, unknown>> = {
   namespaced: true,
 
-  state: (): GameState => ({
-    ...createNationState(),
-    effects: {},
-    combatVisuals: [],
-    mapTiles: getMapTiles(),
-    entities: [],
-    resourceSources: [],
-    events: [],
-    nextEventId: 1,
-  }),
+  state: (): GameState => {
+    const map = createDefaultMap();
+
+    return {
+      ...createNationState(),
+      effects: {},
+      combatVisuals: [],
+      map,
+      mapTiles: map.tiles,
+      entities: [],
+      resourceSources: [],
+      events: [],
+      nextEventId: 1,
+    };
+  },
 
   getters: {
-    mapTiles: (state) => state.mapTiles,
+    map: (state) => state.map,
+
+    mapBounds: (state) => state.map.bounds,
+
+    mapTiles: (state) => state.map.tiles,
 
     entities: (state) => state.entities,
 
@@ -227,6 +270,74 @@ const game: Module<GameState, Record<string, unknown>> = {
         if (event.type === 'ENTITY_REMOVED') return event.factionRemoval === true;
         return event.type === 'ENTITY_ADDED' && event.placement === 'factionBase';
       });
+    },
+
+    SET_MAP(state, map: MapModel) {
+      if (
+        state.entities.length > 0 ||
+        state.resourceSources.length > 0 ||
+        state.events.length > 0
+      ) {
+        return;
+      }
+
+      state.map = map;
+      state.mapTiles = state.map.tiles;
+
+      setActiveMap(state.map);
+    },
+
+    PAINT_TERRAIN(state, { x, y, terrain }: {
+      x: number; y: number; terrain: TerrainType;
+    }) {
+      if (!Number.isInteger(x) || !Number.isInteger(y)) return;
+      if (terrain !== 'land' && terrain !== 'water') return;
+      if (state.events.length) return;
+      if (state.entities.some(entity => occupies(entity, x, y))) return;
+      if (state.resourceSources.some(item => item.x === x && item.y === y)) return;
+      const tile = state.map.tiles.find((item) => item.x === x && item.y === y);
+      if (!tile || tile.terrain === terrain) return;
+      const tiles = state.map.tiles.map((item) => item.x === x && item.y === y
+        ? { ...item, terrain } : item);
+      const bridges = state.map.bridges.filter((item) => item.x !== x || item.y !== y);
+      state.map = { ...state.map, tiles, bridges };
+      state.mapTiles = tiles;
+      setActiveMap(state.map);
+    },
+
+    EDITOR_ENTITY(state, entity: Entity) {
+      if (state.events.length || !validEditorEntity(state, entity)) return;
+      const index = state.entities.findIndex(item => item.id === entity.id);
+      const restored = restoreEntityCharacteristics(entity);
+      if (index < 0) state.entities.push(restored);
+      else state.entities.splice(index, 1, restored);
+    },
+
+    EDITOR_RESOURCE(state, source: ResourceSource) {
+      setActiveMap(state.map);
+      if (state.events.length || getTerrainAt(source.x, source.y) !== 'land') return;
+      if (!Number.isInteger(source.x) || !Number.isInteger(source.y)) return;
+      if (!['wood', 'stone', 'ore', 'gold'].includes(source.type)) return;
+      if (!Number.isSafeInteger(source.amount) || source.amount <= 0) return;
+      if (state.entities.some(item => occupies(item, source.x, source.y))) return;
+      if (state.resourceSources.some(item => item.id !== source.id &&
+        item.x === source.x && item.y === source.y)) return;
+      const index = state.resourceSources.findIndex(item => item.id === source.id);
+      if (index < 0) state.resourceSources.push(source);
+      else state.resourceSources.splice(index, 1, source);
+    },
+
+    EDITOR_REMOVE(state, id: string) {
+      if (state.events.length) return;
+      state.entities = state.entities.filter(item => item.id !== id);
+      state.resourceSources = state.resourceSources.filter(item => item.id !== id);
+    },
+
+    EDITOR_STOCK(state, payload: { id: FactionId; type: ResourceType; amount: number }) {
+      if (!['wood', 'stone', 'ore', 'gold'].includes(payload.type)) return;
+      const stock = state.nationResourceStocks[payload.id];
+      if (!stock || !Number.isSafeInteger(payload.amount) || payload.amount < 0) return;
+      stock[payload.type] = payload.amount;
     },
 
     ENQUEUE_EVENT: enqueueEvent,
@@ -347,6 +458,8 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
 
     PROCESS_FRAME(state, deltaSeconds: number) {
+      setActiveMap(state.map);
+
       const runtime = runtimeFor(state);
       const dt = Math.max(0, Math.min(deltaSeconds, 0.1));
 
@@ -382,6 +495,17 @@ const game: Module<GameState, Record<string, unknown>> = {
     RESET_GAME(state) {
       clearScene(state);
       Object.assign(state, createNationState());
+    },
+
+    CREATE_CUSTOM_SCENE(state, map: MapModel) {
+      clearScene(state);
+      Object.assign(state, createNationState());
+
+      state.map = map;
+      state.mapTiles = state.map.tiles;
+      state.nextEventId = 1;
+
+      setActiveMap(state.map);
     },
   },
 
