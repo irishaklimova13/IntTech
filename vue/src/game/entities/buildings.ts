@@ -4,13 +4,18 @@ export const BUILDING_TYPES: readonly BuildingType[] = [
   { id: 'house', name: 'Дом', sizeTiles: 1, color: '#eab308', maxHp: 500, height3d: 28 },
   { id: 'workshop', name: 'Мастерская', sizeTiles: 2, color: '#f97316', maxHp: 900, height3d: 40 },
   { id: 'fortress', name: 'Крепость', sizeTiles: 3, color: '#64748b', maxHp: 1600, height3d: 54 },
+  { id: 'warehouse', name: 'Склад', sizeTiles: 2, color: '#a16207', maxHp: 800, height3d: 32 },
 ];
 
 export const getBuildingType = (id: string): BuildingType | undefined =>
   BUILDING_TYPES.find((type) => type.id === id);
 
 /** A building occupies a square of sizeTiles x sizeTiles, anchored at its top-left tile. */
-export const buildingOccupiesTile = (building: Pick<Building, 'x' | 'y' | 'sizeTiles'>, tileX: number, tileY: number): boolean => {
+export const buildingOccupiesTile = (
+  building: Pick<Building, 'x' | 'y' | 'sizeTiles'>,
+  tileX: number,
+  tileY: number,
+): boolean => {
   const left = Math.round(building.x);
   const top = Math.round(building.y);
   return tileX >= left && tileX < left + building.sizeTiles &&

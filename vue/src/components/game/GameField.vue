@@ -34,6 +34,21 @@
         />
       </div>
 
+      <div
+        v-for="resource in resourceViews"
+        :key="`resource-${resource.id}`"
+        class="resource-source"
+        :style="positionStyle(resource.left, resource.top)"
+      >
+        <span
+          class="resource-icon"
+          :class="`resource-${resource.type}`"
+        >{{ resourceIcons[resource.type] }}</span>
+        <span class="resource-label">{{
+          RESOURCE_NAMES[resource.type]
+        }}: {{ resource.amount }}</span>
+      </div>
+
       <svg class="paths-layer" width="100%" height="100%">
         <g v-for="path in unitPaths" :key="`path-${path.id}`">
           <path
@@ -162,6 +177,14 @@
           :hit="(effects[view.id]?.hit ?? 0) > 0"
           :color="view.ent.color"
         />
+        <span
+          v-if="view.ent.kind === 'unit' && view.ent.role === 'worker'"
+          class="entity-role"
+        >Рабочий</span>
+        <span
+          v-if="view.ent.kind === 'building' && view.ent.typeId === 'warehouse'"
+          class="entity-role"
+        >Склад</span>
         <div
           v-if="showHealth(view.ent)"
           class="health"
@@ -208,6 +231,7 @@ import SelectedEntitiesPanel from '../entities/SelectedEntitiesPanel.vue';
 import UnitSprite from '../entities/UnitSprite.vue';
 import LandscapeDecor from '../map/LandscapeDecor.vue';
 import GameMiniMap from './GameMiniMap.vue';
+import { RESOURCE_NAMES } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
@@ -280,6 +304,19 @@ const positionStyle = (left: number, top: number): CSSProperties => ({
   left: `${left}px`,
   top: `${top}px`,
 });
+
+const resourceIcons = {
+  wood: '🌲',
+  stone: '🪨',
+  ore: '⛏',
+  gold: '🟡',
+} as const;
+const resourceViews = computed(() => props.game.resourceSources.value
+  .filter(resource => resource.amount > 0)
+  .map(resource => ({
+    ...resource,
+    ...screenPosition(resource.x, resource.y),
+  })));
 
 const decoration = landscapeDecor();
 const decorViews = computed(() => decoration.map((item) => ({
@@ -614,6 +651,58 @@ onUnmounted(() => {
 
 .landscape-decor.tree {
   z-index: 2;
+}
+
+.resource-source {
+  position: absolute;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.resource-icon {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e5e7eb;
+  border-radius: 50%;
+  background: #24352b;
+  font-size: 17px;
+}
+
+.resource-stone {
+  background: #52525b;
+}
+
+.resource-ore {
+  background: #475569;
+}
+
+.resource-gold {
+  background: #854d0e;
+}
+
+.resource-label,
+.entity-role {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #172033;
+  color: #fff;
+  font-size: 10px;
+  pointer-events: none;
+}
+.entity-role {
+  top: 6px;
 }
 
 .paths-layer {
