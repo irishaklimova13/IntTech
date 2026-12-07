@@ -196,18 +196,6 @@
       </div>
     </div>
 
-    <GameMiniMap
-      :camera-world="game.cameraWorld.value"
-      :entities="entities"
-      :map-tiles="mapTiles"
-      @center="centerCamera"
-    />
-    <SelectedEntitiesPanel
-      :entities="game.selectedEntities.value"
-      :unit-status="game.unitStatus"
-      :orders-blocked="!game.canCommand.value"
-      @self-destruct="game.selfDestruct"
-    />
     <div class="selection-box" :style="selectionBoxStyle"></div>
   </div>
 </template>
@@ -227,10 +215,8 @@ import { isBridgeTile } from '../../game/map/terrain';
 import { landscapeDecor, tileColor } from '../../game/map/landscape';
 import CombatRemains from '../combat/CombatRemains.vue';
 import HouseSprite from '../entities/HouseSprite.vue';
-import SelectedEntitiesPanel from '../entities/SelectedEntitiesPanel.vue';
 import UnitSprite from '../entities/UnitSprite.vue';
 import LandscapeDecor from '../map/LandscapeDecor.vue';
-import GameMiniMap from './GameMiniMap.vue';
 import { RESOURCE_NAMES } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
@@ -553,12 +539,6 @@ const onWheel = (event: WheelEvent) => {
   event.preventDefault();
   const point = localCoordinates(event);
   props.game.zoomAt(point.x, point.y, event.deltaY < 0 ? 1.15 : 0.87);
-};
-
-const centerCamera = (worldX: number, worldY: number) => {
-  const iso = worldToIso(worldX, worldY);
-  cameraX.value = iso.x;
-  cameraY.value = iso.y;
 };
 
 const cancelBuildingWithEscape = (event: KeyboardEvent) => {

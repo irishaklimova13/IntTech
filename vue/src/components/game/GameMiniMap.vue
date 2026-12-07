@@ -66,16 +66,13 @@ const centerCamera = (event: MouseEvent) => {
 
 <style scoped>
 .mini-map {
-  position: absolute;
-  right: 16px;
-  top: 16px;
-  z-index: 15;
-  width: 156px;
-  height: 156px;
-  border: 2px solid #64748b;
-  border-radius: 6px;
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  border: 2px solid #475569;
+  border-radius: 7px;
   background: #172b27;
-  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   cursor: pointer;
 }
 
