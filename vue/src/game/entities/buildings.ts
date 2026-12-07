@@ -11,7 +11,11 @@ export const getBuildingType = (id: string): BuildingType | undefined =>
   BUILDING_TYPES.find((type) => type.id === id);
 
 /** A building occupies a square of sizeTiles x sizeTiles, anchored at its top-left tile. */
-export const buildingOccupiesTile = (building: Pick<Building, 'x' | 'y' | 'sizeTiles'>, tileX: number, tileY: number): boolean => {
+export const buildingOccupiesTile = (
+  building: Pick<Building, 'x' | 'y' | 'sizeTiles'>,
+  tileX: number,
+  tileY: number,
+): boolean => {
   const left = Math.round(building.x);
   const top = Math.round(building.y);
   return tileX >= left && tileX < left + building.sizeTiles &&

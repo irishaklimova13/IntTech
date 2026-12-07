@@ -44,7 +44,10 @@ export function spawnFromBuilding(
       points.push({ x: Math.round(centerX) + dx, y: Math.round(centerY) + dy });
     }
   }
-  points.sort((a, b) => Math.hypot(a.x - centerX, a.y - centerY) - Math.hypot(b.x - centerX, b.y - centerY));
+  points.sort((a, b) =>
+    Math.hypot(a.x - centerX, a.y - centerY) -
+    Math.hypot(b.x - centerX, b.y - centerY),
+  );
   const place = points.find(p => canTraverseTerrain(p.x, p.y, movement) && !entities.some(e =>
     e.kind === 'building' ? distanceFromBuildingFootprint(p.x, p.y, e) < 0.8 : !e.transportId &&
       Math.hypot(e.x - p.x, e.y - p.y) < 0.85,
@@ -55,9 +58,9 @@ export function spawnFromBuilding(
   const unit = role === 'worker'
     ? createWorker(place.x, place.y, building.color)
     : createUnit(place.x, place.y, building.color, movement, spec ? {
-    weapon: chosen, strength: spec.strength, maxHealth: spec.health, health: spec.health,
-    movementSpeed: spec.speed, attackSpeed: spec.attackSpeed,
-  } : {});
+      weapon: chosen, strength: spec.strength, maxHealth: spec.health, health: spec.health,
+      movementSpeed: spec.speed, attackSpeed: spec.attackSpeed,
+    } : {});
   unit.groupId = building.groupId;
   unit.factionId = building.factionId;
   unit.producerId = building.id;
@@ -84,10 +87,25 @@ export function createUnitActions(
   random: () => number = Math.random,
 ) {
   let entities = initialEntities;
-  const medicines = new Map<string, { cooldown: number; drinking: number; hp: number; safe: number; pending: boolean }>();
+  const medicines = new Map<string, {
+    cooldown: number;
+    drinking: number;
+    hp: number;
+    safe: number;
+    pending: boolean;
+  }>();
   const medicine = (u: Unit) => {
     let state = medicines.get(u.id);
-    if (!state) { state = { cooldown: 0, drinking: 0, hp: u.hp, safe: 0, pending: false }; medicines.set(u.id, state); }
+    if (!state) {
+      state = {
+        cooldown: 0,
+        drinking: 0,
+        hp: u.hp,
+        safe: 0,
+        pending: false,
+      };
+      medicines.set(u.id, state);
+    }
     return state;
   };
   const orders = new Map<string, Attack>();
@@ -101,7 +119,14 @@ export function createUnitActions(
   let clock = 0;
   let scanIn = 0;
   const effect = (id: string) => effects[id] ?? (effects[id] = {
-    hit: 0, rest: 0, smoke: 0, strike: 0, ultimate: 0, facingLeft: false, healing: 0, engaged: false,
+    hit: 0,
+    rest: 0,
+    smoke: 0,
+    strike: 0,
+    ultimate: 0,
+    facingLeft: false,
+    healing: 0,
+    engaged: false,
   });
   const blocked = (u: Unit, x: number, y: number) => !canTraverseTerrain(x, y, u.movementType) ||
     entities.some(e => e.kind === 'building' &&
@@ -140,7 +165,10 @@ export function createUnitActions(
       for (let i = 0; i < 8; i++) {
         const angle = i * Math.PI / 4;
         const radius = rangedWeapon(u.weapon) ? u.attackRange * .8 : 1.1;
-        candidates.push({ x: target.x + Math.cos(angle) * radius, y: target.y + Math.sin(angle) * radius });
+        candidates.push({
+          x: target.x + Math.cos(angle) * radius,
+          y: target.y + Math.sin(angle) * radius,
+        });
       }
     } else {
       const left = Math.round(target.x) - 0.5;
@@ -185,12 +213,19 @@ export function createUnitActions(
     }
   };
   // A move order always wins over automatic retaliation, including during a swing.
-  const cancel = (u: Unit) => { medicine(u).drinking = 0; medicine(u).pending = false; effect(u.id).healing = 0; marches.delete(u.id); peaceful.delete(u.id); finish(u); disengaged.set(u.id, 1.5); };
+  const cancel = (u: Unit) => {
+    medicine(u).drinking = 0;
+    medicine(u).pending = false;
+    effect(u.id).healing = 0;
+    marches.delete(u.id);
+    peaceful.delete(u.id);
+    finish(u);
+    disengaged.set(u.id, 1.5);
+  };
   const begin = (u: Unit, target: Entity, defensive: boolean) => {
     if (isWorker(u)) return false;
     if (u.transportId ||
-      (target.kind === 'unit' &&
-      target.transportId) ||
+      (target.kind === 'unit' && target.transportId) ||
       u.hp <= 0 ||
       target.hp <= 0 ||
       !isEnemy(u, target)) return false;
@@ -210,22 +245,22 @@ export function createUnitActions(
         candidate.hp <= 0 ||
         isEnemy(candidate, victim) ||
         !isEnemy(candidate, attacker) ||
-          candidate.path.length ||
-          orders.has(candidate.id) ||
-          (medicines.get(candidate.id)?.drinking ?? 0) > 0 ||
-        (disengaged.get(candidate.id) ?? 0) > 0 || peaceful.has(candidate.id)) continue;
-      if ((candidate.stance !== 'hold' ||
-        inRange(candidate, attacker)) &&
-        (candidate.id === victim.id ||
-        distance(candidate, victim) <= 3)) begin(candidate, attacker, true);
+        candidate.path.length ||
+        orders.has(candidate.id) ||
+        (medicines.get(candidate.id)?.drinking ?? 0) > 0 ||
+        (disengaged.get(candidate.id) ?? 0) > 0 ||
+        peaceful.has(candidate.id)) continue;
+      if ((candidate.stance !== 'hold' || inRange(candidate, attacker)) &&
+        (candidate.id === victim.id || distance(candidate, victim) <= 3)) {
+        begin(candidate, attacker, true);
+      }
     }
   };
   const attack = (u: Unit, target: Entity) => {
     if (isWorker(u)) return false;
     u.stance = 'defensive';
     if (u.transportId ||
-      (target.kind === 'unit' &&
-      target.transportId) ||
+      (target.kind === 'unit' && target.transportId) ||
       u.hp <= 0 ||
       target.hp <= 0 ||
       !isEnemy(u, target)) return false;
@@ -251,13 +286,17 @@ export function createUnitActions(
   const move = (u: Unit, target: Point) => {
     u.stance = isWorker(u) ? 'hold' : 'defensive';
     cancel(u);
-    // Keep a valid exact click: rounding a short retreat back to the current tile
-    // would make the soldier stop and immediately acquire the same opponent again.
     const validClick = !blocked(u, Math.round(target.x), Math.round(target.y)) &&
       !entities.some(e => e.kind === 'building' &&
         distanceFromBuildingFootprint(target.x, target.y, e) < 0.8);
-    const goal = validClick ? { ...target } : findNearestTerrainTile(target.x, target.y, u.movementType,
-      (x, y) => blocked(u, x, y));
+    const goal = validClick
+      ? { ...target }
+      : findNearestTerrainTile(
+        target.x,
+        target.y,
+        u.movementType,
+        (x, y) => blocked(u, x, y),
+      );
     if (!goal) return false;
     const path = findPath(u.x, u.y, goal.x, goal.y, (x, y) => blocked(u, x, y));
     if (!path.length) return false;
@@ -310,11 +349,15 @@ export function createUnitActions(
     for (const id of Object.keys(effects)) {
       if (!ids.has(id)) { delete effects[id]; continue; }
       const fx = effects[id]!;
-      for (const key of ['hit', 'rest', 'smoke', 'strike', 'ultimate'] as const) fx[key] = Math.max(0, fx[key] - dt);
+      for (const key of ['hit', 'rest', 'smoke', 'strike', 'ultimate'] as const) {
+        fx[key] = Math.max(0, fx[key] - dt);
+      }
     }
-    for (const timers of [cooldowns, disengaged, ultimateCooldowns]) for (const [id, remaining] of timers) {
-      if (!ids.has(id)) timers.delete(id);
-      else timers.set(id, Math.max(0, remaining - dt));
+    for (const timers of [cooldowns, disengaged, ultimateCooldowns]) {
+      for (const [id, remaining] of timers) {
+        if (!ids.has(id)) timers.delete(id);
+        else timers.set(id, Math.max(0, remaining - dt));
+      }
     }
     for (const [id, goal] of peaceful) {
       const unit = entities.find((e): e is Unit => e.kind === 'unit' && e.id === id);
@@ -339,17 +382,15 @@ export function createUnitActions(
           orders.has(unit.id) ||
           (medicines.get(unit.id)?.drinking ?? 0) > 0 ||
           peaceful.has(unit.id) ||
-            (disengaged.get(unit.id) ?? 0) > 0 ||
-            (unit.path.length &&
-            !marches.has(unit.id))) continue;
+          (disengaged.get(unit.id) ?? 0) > 0 ||
+          (unit.path.length && !marches.has(unit.id))) continue;
         const enemies = entities.filter((e): e is Unit => e.kind === 'unit' &&
           !e.transportId &&
           e.hp > 0 &&
           isEnemy(unit, e) &&
-            distance(unit, e) <= Math.max(3, unit.attackRange) &&
-            (unit.stance !== 'hold' ||
-            inRange(unit, e)) &&
-            !ignored.has(unit.id + ':' + e.id));
+          distance(unit, e) <= Math.max(3, unit.attackRange) &&
+          (unit.stance !== 'hold' || inRange(unit, e)) &&
+          !ignored.has(unit.id + ':' + e.id));
         enemies.sort((a, b) => distance(unit, a) - distance(unit, b));
         for (const enemy of enemies) {
           if (inRange(unit, enemy) || approach(unit, enemy).length) {
@@ -410,23 +451,53 @@ export function createUnitActions(
         fromX: attacker.x, fromY: attacker.y, color: attacker.color });
       target.hp = Math.max(0, target.hp - damage);
       effect(target.id).hit = 0.35;
-      if (damage > 0 &&
-        target.kind === 'unit') onVisual({ kind: 'hit', x: target.x, y: target.y, color: target.color });
+      if (damage > 0 && target.kind === 'unit') {
+        onVisual({
+          kind: 'hit',
+          x: target.x,
+          y: target.y,
+          color: target.color,
+        });
+      }
       defend(target, attacker);
     }
     for (const e of entities) if (e.kind === 'unit') effect(e.id).engaged = orders.has(e.id);
     for (let i = entities.length - 1; i >= 0; i--) {
       const entity = entities[i]!;
       if (entity.hp > 0) continue;
-      if (entity.kind === 'unit') onVisual({ kind: 'death', x: entity.x, y: entity.y, color: entity.color, ultimate: ultimateVictims.has(entity.id) });
+      if (entity.kind === 'unit') {
+        onVisual({
+          kind: 'death',
+          x: entity.x,
+          y: entity.y,
+          color: entity.color,
+          ultimate: ultimateVictims.has(entity.id),
+        });
+      }
       entities.splice(i, 1);
     }
   };
-  return { attack, attackMove, move, heal, cancel,
-    hold: (u: Unit) => { cancel(u); disengaged.delete(u.id); u.stance = 'hold'; },
-    setEntities: (next: Entity[]) => { entities = next; },
-    isBusy: (id: string) => orders.has(id) ||
+  return {
+    attack,
+    attackMove,
+    move,
+    heal,
+    cancel,
+    hold: (u: Unit) => {
+      cancel(u);
+      disengaged.delete(u.id);
+      u.stance = 'hold';
+    },
+    setEntities: (next: Entity[]) => {
+      entities = next;
+    },
+    isBusy: (id: string) =>
+      orders.has(id) ||
       marches.has(id) ||
-      (medicines.get(id)?.drinking ?? 0) > 0, tick, effect, isAttacking: (id: string) => orders.has(id),
-    getAttackSlot: (id: string) => slots.get(id)?.point };
+      (medicines.get(id)?.drinking ?? 0) > 0,
+    tick,
+    effect,
+    isAttacking: (id: string) => orders.has(id),
+    getAttackSlot: (id: string) => slots.get(id)?.point,
+  };
 }

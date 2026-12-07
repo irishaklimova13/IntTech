@@ -59,15 +59,15 @@ function setup(
   const get = (id: string) =>
     state().entities.find((entity) => entity.id === id)!;
 
-    const getWorker = (id: string) => {
+  const getWorker = (id: string) => {
     const entity = get(id);
 
     if (!entity || !isWorker(entity)) {
-        throw new Error(`Worker ${id} not found`);
+      throw new Error(`Worker ${id} not found`);
     }
 
     return entity;
-    };
+  };
 
   const getResource = (id: string) =>
     state().resourceSources.find(

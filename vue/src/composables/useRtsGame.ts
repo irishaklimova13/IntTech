@@ -87,13 +87,15 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const combatVisuals = computed(() => gameState.value.combatVisuals);
   const selectedBuilding = computed(() =>
     entities.value.find((entity): entity is Building =>
-    entity.kind === 'building' && entity.isSelected));
+      entity.kind === 'building' && entity.isSelected));
   const selectedProducerCount = computed(() => selectedBuilding.value
     ? producerCount(entities.value, selectedBuilding.value.id)
     : 0);
   const selectedBoat = computed(() =>
-    entities.value.find((entity): entity is Unit => entity.kind === 'unit' && entity.isSelected &&
-    entity.movementType === 'water'));
+    entities.value.find((entity): entity is Unit =>
+      entity.kind === 'unit' &&
+      entity.isSelected &&
+      entity.movementType === 'water'));
   const passengerCount = computed(() => selectedBoat.value
     ? passengersOf(entities.value, selectedBoat.value.id).length
     : 0);
@@ -263,7 +265,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const position = worldToScreen(entity.x + footprintOffset, entity.y + footprintOffset);
     if (entity.kind === 'unit') {
       const bodyCenterY = position.y - 23 * zoom.value;
-      return Math.hypot(sx - position.x, sy - bodyCenterY) <= Math.max(18, entity.radius) * zoom.value;
+      return Math.hypot(sx - position.x, sy - bodyCenterY) <=
+        Math.max(18, entity.radius) * zoom.value;
     }
     const halfWidth = 34 * entity.sizeTiles * zoom.value;
     const top = position.y - (60 + (entity.sizeTiles - 1) * 20) * zoom.value;
@@ -470,8 +473,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       isEnemy(e, hit))) {
       entities.value.filter((e): e is Unit => e.kind === 'unit' &&
         e.isSelected && isEnemy(e, hit)).forEach(unit =>
-          enqueue({ type: 'ATTACK_REQUESTED', entityId: unit.id, targetId: hit.id,
-        queued }));
+          enqueue({
+            type: 'ATTACK_REQUESTED',
+            entityId: unit.id,
+            targetId: hit.id,
+            queued,
+          }));
       return;
     }
     const target = screenToWorld(sx, sy);
