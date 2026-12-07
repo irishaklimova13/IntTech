@@ -42,10 +42,12 @@ import { updateUnitPose } from '../presentation/unitPresentation';
 import { isWorker } from '../entities/entities';
 import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
 import type { ResourceSource, NationResourceStocks } from '../resources/resources';
+import type { FactionId } from '../nations/types';
 
 interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
+  factionIds?: ReadonlySet<FactionId>;
 }
 
 type Combat = ReturnType<typeof createUnitActions>;
@@ -1117,7 +1119,9 @@ export const advanceFrame = (
   updateTransports(entities, combat);
   combat?.tick(dt);
   if (resources) {
-    updateGathering(entities, resources.sources, resources.stocks, dt, findUnitPath);
+    updateGathering(
+      entities, resources.sources, resources.stocks, dt, findUnitPath, resources.factionIds,
+    );
   }
   advanceMovement(entities, dt, combat);
   resolveEntityCollisions(entities);

@@ -1,32 +1,18 @@
-import {
-  createBuilding,
-  createUnit,
-  type Entity,
-} from '../entities/entities';
+import { createBuilding, createUnit, type Entity } from '../entities/entities';
+import { WEAPONS, type WeaponType } from '../combat/weapons';
+import { assignFaction, opponentFaction, playerFaction } from '../nations/factions';
+import { createResourceSource, type ResourceSource } from '../resources/resources';
 
-import {
-  WEAPONS,
-  type WeaponType,
-} from '../combat/weapons';
-
-import {
-  createResourceSource,
-  type ResourceSource,
-} from '../resources/resources';
+const startingCamps = [
+  { faction: playerFaction, side: 1 },
+  { faction: opponentFaction, side: -1 },
+];
 
 /** Camps are related by a half-turn, just like the river and its bridges. */
 export function createStartingEntities(): Entity[] {
-  return (
-    [
-      ['#3b82f6', 1],
-      ['#dc2626', -1],
-    ] as const
-  ).flatMap(([color, side]) => {
-    const fighter = (
-      x: number,
-      y: number,
-      weapon: WeaponType,
-    ) => {
+  return startingCamps.flatMap(({ faction, side }) => {
+    const { color } = faction;
+    const fighter = (x: number, y: number, weapon: WeaponType) => {
       const profile = WEAPONS[weapon];
 
       return createUnit(
@@ -85,7 +71,7 @@ export function createStartingEntities(): Entity[] {
       unit.transportId = boat.id;
     });
 
-    return [
+    const camp = [
       hut,
       secondHut,
       harbor,
@@ -94,6 +80,7 @@ export function createStartingEntities(): Entity[] {
       boat,
       ...passengers,
     ];
+    return camp.map((entity) => assignFaction(entity, faction));
   });
 }
 

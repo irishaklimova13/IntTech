@@ -28,13 +28,13 @@
       <button
         class="faction-action"
         type="button"
-        :disabled="faction.id === 1"
+        :disabled="faction.id === game.playerFactionId.value"
         @click="toggleFactionRole(faction.id, faction.isEnemy)"
       >
         {{ faction.isEnemy ? 'Сделать союзником' : 'Сделать врагом' }}
       </button>
       <button
-        v-if="faction.id !== 1"
+        v-if="faction.id !== game.playerFactionId.value"
         class="faction-remove"
         type="button"
         aria-label="Удалить фракцию"
@@ -64,17 +64,20 @@
   </section>
 
   <div
-    v-if="game.gameStatus.value !== 'running' && game.gameMessage.value"
+    v-if="game.factionPlacementMessage.value ||
+      (game.gameStatus.value !== 'running' && game.gameMessage.value)"
     class="game-message"
+    role="status"
     :class="`message-${game.gameStatus.value}`"
   >
-    {{ game.gameMessage.value }}
+    {{ game.factionPlacementMessage.value || game.gameMessage.value }}
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
+import type { FactionId } from '../../game/nations/types';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
@@ -103,7 +106,7 @@ const canTogglePause = computed(() => {
   return status === 'running' || status === 'paused';
 });
 
-const toggleFactionRole = (factionId: number, isEnemy: boolean) => {
+const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
   props.game.updateFaction(factionId, { isEnemy: !isEnemy });
 };
 </script>

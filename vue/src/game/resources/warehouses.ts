@@ -3,6 +3,7 @@ import type {
   Entity,
   Unit,
 } from '../entities/entities';
+import type { FactionId } from '../nations/types';
 
 import {
   distanceFromBuildingFootprint,
@@ -17,7 +18,7 @@ export const isWarehouse = (
 
 export const getNationWarehouses = (
   entities: Entity[],
-  nationId: number,
+  nationId: FactionId,
 ): Building[] =>
   entities.filter(
     (entity): entity is Building =>

@@ -1,4 +1,5 @@
 import type { ResourceType } from '../entities/entities';
+import type { FactionId } from '../nations/types';
 
 export interface ResourceSource {
   id: string;
@@ -10,7 +11,7 @@ export interface ResourceSource {
 
 export type ResourceStock = Record<ResourceType, number>;
 
-export type NationResourceStocks = Record<number, ResourceStock>;
+export type NationResourceStocks = Partial<Record<FactionId, ResourceStock>>;
 
 export const RESOURCE_NAMES: Readonly<Record<ResourceType, string>> = {
   wood: 'Дерево',
@@ -66,7 +67,7 @@ export const isResourceDepleted = (
 
 export const addNationResource = (
   stocks: NationResourceStocks,
-  nationId: number,
+  nationId: FactionId,
   type: ResourceType,
   amount: number,
 ): void => {

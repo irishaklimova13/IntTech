@@ -30,11 +30,13 @@ import {
 } from '../game/entities/buildings';
 import { passengersOf, BOAT_CAPACITY } from '../game/movement/transports';
 import type { WeaponType } from '../game/combat/weapons';
-import {
-  createStartingEntities,
-  createStartingResources,
-} from '../game/scenarios/startingScene';
+import { createStartingEntities, createStartingResources } from '../game/scenarios/startingScene';
+import { assignFaction, createAdditionalFaction, factionTeamId, PLAYER_GROUP } from
+  '../game/nations/factions';
+import { findFactionBase, findFactionUnit } from '../game/nations/placement';
+import type { FactionChanges, FactionId } from '../game/nations/types';
 import type { ResourceSource } from '../game/resources/resources';
+
 export const useRtsGame = (random: () => number = Math.random, suppliedStore?: Store<any>) => {
   const store = suppliedStore ?? useStore();
   const gameState = computed(() => (store.state as {
@@ -43,20 +45,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const entities = computed(() => gameState.value.entities);
   const resourceSources = computed(() => gameState.value.resourceSources);
   const nationResourceStocks = computed(() => gameState.value.nationResourceStocks);
-  type Faction = {
-    id: number;
-    name: string;
-    color: string;
-    isEnemy: boolean;
-  };
+
   type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost';
-  const factions = ref<Faction[]>([
-    { id: 1, name: 'Игрок', color: '#3b82f6', isEnemy: false },
-    { id: 2, name: 'Противник', color: '#dc2626', isEnemy: true },
-  ]);
+  const factions = computed(() => gameState.value.factions);
+  const playerFactionId = computed(() => gameState.value.playerFactionId);
   const gameStatus = ref<GameStatus>('ready');
   const scenarioTime = ref(0);
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
+  const factionPlacementMessage = ref('');
   const isGameOver = computed(() => gameStatus.value === 'won' ||
     gameStatus.value === 'lost');
   // Gameplay orders are accepted only while a scene is actually simulated: the
@@ -65,13 +61,11 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const canCommand = computed(() => gameStatus.value === 'ready' ||
     gameStatus.value === 'running');
   const ordersBlocked = () => !canCommand.value;
-  let nextFactionId = 3;
   let scenarioAttackTimer = 0;
   const factionParticipantCount = computed(() => factions.value.length);
-  const factionUnitCounts = computed<Record<number, number>>(() => {
-    const counts: Record<number, number> = {};
-    for (const faction of factions.value)
-      counts[faction.id] = 0;
+  const factionUnitCounts = computed<Record<FactionId, number>>(() => {
+    const counts: Record<FactionId, number> = {};
+    for (const faction of factions.value) counts[faction.id] = 0;
     for (const entity of entities.value) {
       if (entity.kind !== 'unit') continue;
       const factionId = entity.factionId;
@@ -82,7 +76,9 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return counts;
   });
   const selectedUnits = computed(() =>
-    entities.value.filter((entity): entity is Unit => entity.kind === 'unit' && entity.isSelected));
+    entities.value.filter(
+      (entity): entity is Unit => entity.kind === 'unit' && entity.isSelected,
+    ));
   const effects = computed(() => gameState.value.effects);
   const combatVisuals = computed(() => gameState.value.combatVisuals);
   const selectedBuilding = computed(() =>
@@ -362,8 +358,9 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const building = createBuilding(anchorX, anchorY, type);
     // A building the player raised belongs to the player: without a faction it
     // would count as its own group and the scenario could never be decided.
-    const owner = factions.value.find(faction => faction.id === 1) ??
-      factions.value.find(faction => !faction.isEnemy);
+    const owner = factions.value.find(
+      (faction) => faction.id === playerFactionId.value,
+    );
     enqueue({ type: 'ENTITY_ADDED',
       entity: owner ? assignFaction(building, owner) : building });
     return building;
@@ -516,19 +513,19 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     markers.value = markers.value.filter((marker) => now - marker.born < 900);
   };
 
-  const factionOf = (entity: Entity) =>
-    factions.value.find(faction => faction.id === (entity.factionId ?? Number(entity.groupId)));
-  const PLAYER_GROUP = 'player';
-  const ENEMY_GROUP = 'enemy';
+  const factionOf = (entity: Entity) => factions.value.find(
+    faction => faction.id === entity.factionId,
+  );
+
   // A group is one side of the battle: every friendly faction shares PLAYER_GROUP,
   // every hostile faction shares ENEMY_GROUP. Living soldiers AND standing
   // buildings keep a group in the fight, so razing an enemy camp is part of
   // finishing him exactly like destroying his last soldier.
-  const groupKeyOf = (entity: Entity): string => {
+  const groupKeyOf = (entity: Entity): string | number => {
     const faction = factionOf(entity);
     if (faction) return factionTeamId(faction);
     // Entities whose faction no longer exists still occupy the map.
-    return String(entity.groupId ?? `unaffiliated-${entity.id}`);
+    return entity.groupId ?? `unaffiliated-${entity.id}`;
   };
 
   const livingGroups = () => new Set(entities.value.map(groupKeyOf));
@@ -623,19 +620,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     initialized = true;
     store.dispatch('game/clear');
     store.commit('game/CONFIGURE_RANDOM', random);
-    const initialEntities = createStartingEntities();
-    initialEntities.forEach((entity) => {
-      entity.factionId = entity.color.toLowerCase() === '#dc2626' ? 2 : 1;
-      entity.groupId = entity.factionId === 1 ? 'player' : 'enemy';
+    for (const entity of createStartingEntities()) {
       enqueue({ type: 'ENTITY_ADDED', entity });
-    });
-    createStartingResources().forEach(resource => {
-      if (isInsideMap(resource.x, resource.y) && getTerrainAt(resource.x, resource.y) === 'land') {
+    }
+    for (const resource of createStartingResources()) {
+      if (getTerrainAt(resource.x, resource.y) === 'land') {
         enqueue({ type: 'RESOURCE_ADDED', resource });
       }
-    });
+    }
     gameStatus.value = 'ready';
     scenarioTime.value = 0;
+    factionPlacementMessage.value = '';
+
     lastTime = 0;
     rafId = requestAnimationFrame(loop);
     window.addEventListener('keydown', onKeyDown);
@@ -680,95 +676,55 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' });
   };
 
-  const factionBaseCandidates = [
-    { x: 0, y: -9 }, { x: 9, y: -8 }, { x: 0, y: 9 }, { x: -9, y: 8 },
-    { x: 9, y: 9 }, { x: -9, y: -9 }, { x: 0, y: 6 }, { x: 0, y: -6 },
+  const plannedEntities = (): Entity[] => [
+    ...entities.value,
+    ...gameState.value.events.flatMap(
+      (event) => event.type === 'ENTITY_ADDED' ? [event.entity] : [],
+    ),
   ];
-  const factionTeamId = (faction: Faction) => faction.isEnemy ? ENEMY_GROUP
-    : PLAYER_GROUP;
-  const assignFaction = <T extends Entity>(entity: T, faction: Faction): T => {
-    entity.factionId = faction.id;
-    entity.groupId = factionTeamId(faction);
-    return entity;
-  };
-
-  const findFactionBase = () => factionBaseCandidates.find(({ x, y }) => {
-    const tiles = [{ x, y }, { x: x + 2, y }, { x: x + 1, y: y + 1 }, { x: x + 2, y: y + 1 }];
-    return tiles.every(tile =>
-      isInsideMap(tile.x, tile.y) && getTerrainAt(tile.x, tile.y) === 'land' &&
-      !entities.value.some(entity => entity.kind === 'building' &&
-        buildingOccupiesTile(entity, tile.x, tile.y)));
-  });
-  const createFactionBase = (faction: Faction) => {
-    const base = findFactionBase();
-    if (!base) return;
-    const buildings = [
-      createBuilding(base.x, base.y, { id: 'house', name: 'Дом', sizeTiles: 1,
-        color: faction.color }),
-      createBuilding(base.x + 2, base.y, { id: 'house', name: 'Дом', sizeTiles: 1,
-        color: faction.color }),
-    ];
-    buildings.forEach(building =>
-      enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(building, faction) }));
-    const unitPositions = [{ x: base.x + 1, y: base.y + 1 }, { x: base.x + 2, y: base.y + 1 }];
-    unitPositions.forEach((position, index) => {
-      const unit = createUnit(position.x, position.y, faction.color, 'land', index === 1 ? {
-        weapon: 'bow'
-      } : {});
-      enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(unit, faction) });
-    });
-  };
 
   const addFaction = () => {
-    const id = nextFactionId++;
-    const palette = ['#f97316', '#06b6d4', '#eab308', '#ec4899', '#a3e635'];
-    const faction: Faction = { id,
-      name: `Фракция ${id}`,
-      color: palette[(id - 3) % palette.length]!,
-      isEnemy: true,
-    };
-    factions.value.push(faction);
-    createFactionBase(faction);
-    return id;
+    const faction = createAdditionalFaction(gameState.value.nextFactionId);
+    const base = findFactionBase(faction, plannedEntities());
+    if (!base) {
+      factionPlacementMessage.value = 'На карте нет места для двух домов и двух бойцов.';
+      return;
+    }
+    store.commit('game/ADD_FACTION', { faction, base });
+    factionPlacementMessage.value = '';
+    return faction.id;
   };
 
-  const updateFaction = (id: number, changes: Partial<Pick<Faction, 'name' | 'isEnemy'>>) => {
-    const faction = factions.value.find(item => item.id === id);
-    if (!faction || id === 1 && changes.isEnemy) return;
-    Object.assign(faction, changes);
-    const teamId = factionTeamId(faction);
-    entities.value.filter(entity => entity.factionId === id).forEach(entity => {
-      entity.groupId = teamId;
-    });
+  const updateFaction = (id: FactionId, changes: FactionChanges) => {
+    store.commit('game/UPDATE_FACTION', { id, changes });
   };
 
-  const removeFaction = (id: number) => {
-    if (id === 1) return;
-    const factionEntities = entities.value.filter(entity => entity.factionId === id);
-    factionEntities.forEach(entity => enqueue({ type: 'ENTITY_REMOVED', entityId: entity.id }));
-    factions.value = factions.value.filter(faction => faction.id !== id);
-    // Apply queued removals immediately so deleted factions disappear in the
-    // editor.
-    // Removing a faction runs a zero-length frame to flush the queued removals.
-    // While orders are blocked (paused or decided) that frame would also execute
-    // orders buffered before the freeze, so the removal simply waits for resume.
-    if (factionEntities.length && canCommand.value)
-      void processFrame(0);
+  const removeFaction = (id: FactionId) => {
+    if (id === playerFactionId.value) return;
+    if (!factions.value.some((faction) => faction.id === id)) return;
+    const hasEntities = entities.value.some((entity) => entity.factionId === id);
+    store.commit('game/REMOVE_FACTION', id);
+    // Flush removals immediately in the editor and defer them while frozen.
+    if (hasEntities && canCommand.value) void processFrame(0);
   };
 
-  const spawnFactionUnit = (factionId: number) => {
+  const spawnFactionUnit = (factionId: FactionId) => {
     const faction = factions.value.find(item => item.id === factionId);
     if (!faction) return;
-    const base = entities.value.find((entity): entity is Building =>
-      entity.kind === 'building' && entity.factionId === factionId);
+    const occupied = plannedEntities();
+    const base = occupied.find(
+      (entity) => entity.kind === 'building' && entity.factionId === factionId,
+    );
     const origin = base
-      ? { x: base.x + 1, y: base.y + 1 } : isoToWorld(cameraX.value, cameraY.value);
-    const position = findNearestTerrainTile(origin.x, origin.y, 'land', (x, y) =>
-      entities.value.some(entity => entity.kind === 'building' &&
-      buildingOccupiesTile(entity, x, y)));
-    if (!position) return;
-    const unit = createUnit(position.x, position.y, faction.color);
-    enqueue({ type: 'ENTITY_ADDED', entity: assignFaction(unit, faction) });
+      ? { x: base.x + 1, y: base.y + 1 }
+      : isoToWorld(cameraX.value, cameraY.value);
+    const unit = findFactionUnit(faction, origin, occupied);
+    if (!unit) {
+      factionPlacementMessage.value = 'Рядом нет свободного места для бойца.';
+      return;
+    }
+    enqueue({ type: 'ENTITY_ADDED', entity: unit, placement: 'factionUnit' });
+    factionPlacementMessage.value = '';
   };
 
   const startScenario = () => {
@@ -780,7 +736,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (gameStatus.value === 'won' || gameStatus.value === 'lost') {
       store.dispatch('game/discardEvents');
       factions.value.forEach(faction => {
-        const hasLivingUnit = entities.value.some(entity => entity.kind === 'unit' &&
+        const hasLivingUnit = plannedEntities().some(entity =>
+          entity.kind === 'unit' &&
           entity.factionId === faction.id);
         if (hasLivingUnit) return;
         const base = entities.value.find((entity): entity is Building =>
@@ -830,8 +787,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
     resourceSources, nationResourceStocks, getResourceAt,
     selectedProducerCount, PRODUCER_LIMIT,
-    factions, factionParticipantCount, factionUnitCounts, gameStatus,
-    scenarioTime, gameMessage,
+    factions, playerFactionId, factionParticipantCount, factionUnitCounts, gameStatus,
+    scenarioTime, gameMessage, factionPlacementMessage,
     isGameOver,
     addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario,
     togglePause,

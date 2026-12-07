@@ -1,6 +1,7 @@
 
 import { WEAPONS, defaultWeapon, type WeaponType } from '../combat/weapons';
 import type { UnitPose } from '../presentation/unitPresentation';
+import type { FactionId } from '../nations/types';
 import {
   UNIT_CHARACTERISTICS_BY_COLOR,
   WORKER_CHARACTERISTICS,
@@ -65,7 +66,7 @@ export interface BaseEntity {
   maxHp: number;
   color: string;
   groupId?: string | number;
-  factionId?: number;
+  factionId?: FactionId;
   commandsQueue: ICommand[];
   activeCommand: ICommand | null;
 }

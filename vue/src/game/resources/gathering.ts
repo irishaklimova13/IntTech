@@ -19,6 +19,7 @@ import {
 } from './resources';
 
 import { getNationWarehouses } from './warehouses';
+import type { FactionId } from '../nations/types';
 
 import {
   distanceFromBuildingFootprint,
@@ -178,6 +179,7 @@ export const updateGathering = (
   stocks: NationResourceStocks,
   deltaSeconds: number,
   findPath: FindPath,
+  factionIds?: ReadonlySet<FactionId>,
 ): void => {
   if (
     !Number.isFinite(deltaSeconds) ||
@@ -196,6 +198,9 @@ export const updateGathering = (
     }
 
     const worker = entity;
+    if (worker.factionId !== undefined && factionIds && !factionIds.has(worker.factionId)) {
+      continue;
+    }
     const data = worker.worker;
 
     const source = sources.find(
