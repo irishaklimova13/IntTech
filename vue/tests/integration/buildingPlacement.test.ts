@@ -17,24 +17,50 @@ const createGame = () => {
 
 test('navigation building types place square footprints from 1x1 to 3x3', () => {
   const { game, processFrame, state } = createGame();
+
   const positions = [
     { x: -12, y: -12 },
     { x: -9, y: -12 },
     { x: -5, y: -12 },
+    { x: -12, y: -8 },
   ];
+
+  const expectedSizes: Record<string, number> = {
+    house: 1,
+    workshop: 2,
+    fortress: 3,
+    warehouse: 2,
+  };
 
   BUILDING_TYPES.forEach((type, index) => {
     const position = positions[index]!;
-    assert.equal(game.canPlaceBuilding(type, position.x, position.y), true);
-    const building = game.placeBuilding(type, position.x, position.y);
-    assert.ok(building);
+
+    assert.ok(position);
+
+    assert.equal(
+      game.canPlaceBuilding(type, position.x, position.y),
+      true,
+    );
+
+    const building = game.placeBuilding(
+      type,
+      position.x,
+      position.y,
+    );
+
+  if (!building) {
+    throw new Error('Building was not created');
+  }
+
     processFrame();
-    assert.equal(building.sizeTiles, index + 1);
+
+    assert.equal(building.sizeTiles, expectedSizes[type.id]);
     assert.equal(building.maxHealth, type.maxHp);
   });
 
   const buildings = state().entities.filter((entity) =>
     entity.kind === 'building');
+
   assert.equal(buildings.length, BUILDING_TYPES.length);
 });
 

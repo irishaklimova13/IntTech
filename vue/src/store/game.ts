@@ -1,8 +1,7 @@
-
 import type { Module } from 'vuex';
 
 import type { WeaponType } from '../game/combat/weapons';
-import type { Entity } from '../game/entities/entities';
+import type { Entity, UnitRole } from '../game/entities/entities';
 
 import { advanceFrame } from '../game/core/frame';
 
@@ -19,6 +18,12 @@ import {
 import { getMapTiles, type MapTile } from '../game/map/terrain';
 import { createInitialFactions, factionTeamId } from '../game/nations/factions';
 import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
+
+import {
+  createResourceStock,
+  type ResourceSource,
+  type NationResourceStocks,
+} from '../game/resources/resources';
 
 export type GameEventPayload =
   | {
@@ -47,6 +52,7 @@ export type GameEventPayload =
       type: 'SPAWN_REQUESTED';
       buildingId: string;
       weapon?: WeaponType;
+      role?: UnitRole;
     }
   | {
       type: 'ATTACK_REQUESTED';
@@ -76,6 +82,19 @@ export type GameEventPayload =
       type: 'HEAL_REQUESTED';
       entityId: string;
       queued?: boolean;
+    }
+  | {
+      type: 'GATHER_REQUESTED';
+      entityId: string;
+      resourceId: string;
+    }
+  | {
+      type: 'RESOURCE_ADDED';
+      resource: ResourceSource;
+    }
+  | {
+      type: 'RESOURCE_REMOVED';
+      resourceId: string;
     };
 
 export type GameEvent = GameEventPayload & { id: number };
@@ -88,6 +107,8 @@ export interface GameState {
   combatVisuals: CombatVisual[];
   mapTiles: MapTile[];
   entities: Entity[];
+  resourceSources: ResourceSource[];
+  nationResourceStocks: NationResourceStocks;
   events: GameEvent[];
   nextEventId: number;
 }
@@ -106,11 +127,28 @@ const enqueueEvent = (state: GameState, payload: GameEventPayload) => {
 const isReservedPlacement = (event: GameEvent): boolean =>
   event.type === 'ENTITY_ADDED' && event.placement !== undefined;
 
+const createNationState = () => {
+  const initial = createInitialFactions();
+  const nationResourceStocks: NationResourceStocks = {};
+  for (const { id } of initial.factions) {
+    nationResourceStocks[id] = createResourceStock();
+  }
+  return { ...initial, nationResourceStocks };
+};
+
+const targetsOwnedEntity = (event: GameEvent, ownedIds: ReadonlySet<string>): boolean =>
+  ('entityId' in event && ownedIds.has(event.entityId)) ||
+  ('buildingId' in event && ownedIds.has(event.buildingId)) ||
+  ('boatId' in event && ownedIds.has(event.boatId)) ||
+  ('targetId' in event && ownedIds.has(event.targetId));
+
 const clearScene = (state: GameState) => {
   runtimes.delete(state);
   state.effects = {};
   state.combatVisuals = [];
   state.entities = [];
+  state.resourceSources = [];
+  state.nationResourceStocks = {};
   state.events = [];
 };
 
@@ -142,11 +180,12 @@ const game: Module<GameState, Record<string, unknown>> = {
   namespaced: true,
 
   state: (): GameState => ({
-    ...createInitialFactions(),
+    ...createNationState(),
     effects: {},
     combatVisuals: [],
     mapTiles: getMapTiles(),
     entities: [],
+    resourceSources: [],
     events: [],
     nextEventId: 1,
   }),
@@ -155,6 +194,11 @@ const game: Module<GameState, Record<string, unknown>> = {
     mapTiles: (state) => state.mapTiles,
 
     entities: (state) => state.entities,
+
+    resourceSources: (state) => state.resourceSources,
+
+    nationResourceStocks: (state) =>
+      state.nationResourceStocks,
 
     pendingEvents: (state) => state.events,
 
@@ -177,6 +221,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (faction.id !== state.nextFactionId) return;
       state.nextFactionId++;
       state.factions.push(faction);
+      state.nationResourceStocks[faction.id] = createResourceStock();
       for (const entity of base) {
         enqueueEvent(state, { type: 'ENTITY_ADDED', entity, placement: 'factionBase' });
       }
@@ -209,18 +254,21 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (id === state.playerFactionId || index === -1) return;
 
       state.factions.splice(index, 1);
+      delete state.nationResourceStocks[id];
       const ownedEntities = state.entities.filter(
         (entity) => entity.factionId === id,
       );
       const ownedEntityIds = new Set(ownedEntities.map((entity) => entity.id));
+      for (const event of state.events) {
+        if (event.type === 'ENTITY_ADDED' && event.entity.factionId === id) {
+          ownedEntityIds.add(event.entity.id);
+        }
+      }
       state.events = state.events.filter((event) => {
         if (event.type === 'ENTITY_ADDED') {
           return event.entity.factionId !== id;
         }
-        if (event.type === 'SPAWN_REQUESTED') {
-          return !ownedEntityIds.has(event.buildingId);
-        }
-        return true;
+        return !targetsOwnedEntity(event, ownedEntityIds);
       });
       for (const entity of ownedEntities) {
         enqueueEvent(state, {
@@ -259,6 +307,11 @@ const game: Module<GameState, Record<string, unknown>> = {
         events,
         deltaSeconds,
         runtime.actions,
+        {
+          sources: state.resourceSources,
+          stocks: state.nationResourceStocks,
+          factionIds: new Set(state.factions.map(({ id }) => id)),
+        },
       );
 
       state.events = [];
@@ -268,7 +321,7 @@ const game: Module<GameState, Record<string, unknown>> = {
 
     RESET_GAME(state) {
       clearScene(state);
-      Object.assign(state, createInitialFactions());
+      Object.assign(state, createNationState());
     },
   },
 

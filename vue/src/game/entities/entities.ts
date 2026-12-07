@@ -1,10 +1,38 @@
+
 import { WEAPONS, defaultWeapon, type WeaponType } from '../combat/weapons';
 import type { UnitPose } from '../presentation/unitPresentation';
-import { UNIT_CHARACTERISTICS_BY_COLOR } from './unitTypes';
 import type { FactionId } from '../nations/types';
+import {
+  UNIT_CHARACTERISTICS_BY_COLOR,
+  WORKER_CHARACTERISTICS,
+} from './unitTypes';
 
 export type TerrainType = 'land' | 'water';
 export type MovementType = TerrainType;
+
+export type UnitRole = 'combat' | 'worker';
+
+export type ResourceType = 'wood' | 'stone' | 'ore' | 'gold';
+
+export type WorkerState =
+  | 'idle'
+  | 'movingToResource'
+  | 'gathering'
+  | 'movingToWarehouse'
+  | 'unloading';
+
+export interface WorkerCargo {
+  resourceType: ResourceType | null;
+  amount: number;
+}
+
+export interface WorkerData {
+  state: WorkerState;
+  cargo: WorkerCargo;
+  resourceId: string | null;
+  warehouseId: string | null;
+  gatherProgress: number;
+}
 
 export interface PathNode {
   x: number;
@@ -45,6 +73,8 @@ export interface BaseEntity {
 
 export interface Unit extends BaseEntity {
   kind: 'unit';
+  role?: UnitRole;
+  worker?: WorkerData;
   weapon?: WeaponType;
   stance?: 'defensive' | 'hold';
   pose?: UnitPose;
@@ -193,6 +223,48 @@ export const createUnit = (
     activeCommand: null,
   } as Unit);
 };
+
+export const createWorker = (
+  x: number,
+  y: number,
+  color = '#3b82f6',
+): Unit => {
+  const unit = createUnit(
+    x,
+    y,
+    color,
+    'land',
+    WORKER_CHARACTERISTICS,
+  );
+
+  unit.role = 'worker';
+  unit.weapon = undefined;
+  unit.stance = 'hold';
+  unit.strength = 0;
+  unit.attackDamage = 0;
+  unit.attackRange = 0;
+  unit.attackSpeed = 0;
+
+  unit.worker = {
+    state: 'idle',
+    cargo: {
+      resourceType: null,
+      amount: 0,
+    },
+    resourceId: null,
+    warehouseId: null,
+    gatherProgress: 0,
+  };
+
+  return unit;
+};
+
+export const isWorker = (
+  entity: Entity,
+): entity is Unit & { role: 'worker'; worker: WorkerData } =>
+  entity.kind === 'unit' &&
+  entity.role === 'worker' &&
+  entity.worker !== undefined;
 
 export const createBuilding = (
   x: number,
