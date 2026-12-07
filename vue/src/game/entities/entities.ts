@@ -1,6 +1,7 @@
 import { WEAPONS, defaultWeapon, type WeaponType } from '../combat/weapons';
 import type { UnitPose } from '../presentation/unitPresentation';
 import { UNIT_CHARACTERISTICS_BY_COLOR } from './unitTypes';
+import type { FactionId } from '../nations/types';
 
 export type TerrainType = 'land' | 'water';
 export type MovementType = TerrainType;
@@ -37,7 +38,7 @@ export interface BaseEntity {
   maxHp: number;
   color: string;
   groupId?: string | number;
-  factionId?: number;
+  factionId?: FactionId;
   commandsQueue: ICommand[];
   activeCommand: ICommand | null;
 }

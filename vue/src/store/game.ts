@@ -17,15 +17,19 @@ import {
 } from '../game/combat/combatVisuals';
 
 import { getMapTiles, type MapTile } from '../game/map/terrain';
+import { createInitialFactions, factionTeamId } from '../game/nations/factions';
+import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
 
 export type GameEventPayload =
   | {
       type: 'ENTITY_ADDED';
       entity: Entity;
+      placement?: 'factionBase' | 'factionUnit';
     }
   | {
       type: 'ENTITY_REMOVED';
       entityId: string;
+      factionRemoval?: true;
     }
   | {
       type: 'DAMAGE_REQUESTED';
@@ -77,6 +81,9 @@ export type GameEventPayload =
 export type GameEvent = GameEventPayload & { id: number };
 
 export interface GameState {
+  factions: Faction[];
+  playerFactionId: FactionId;
+  nextFactionId: FactionId;
   effects: Record<string, UnitEffects>;
   combatVisuals: CombatVisual[];
   mapTiles: MapTile[];
@@ -91,6 +98,21 @@ interface GameRuntime {
 }
 
 const runtimes = new WeakMap<GameState, GameRuntime>();
+
+const enqueueEvent = (state: GameState, payload: GameEventPayload) => {
+  state.events.push({ ...payload, id: state.nextEventId++ });
+};
+
+const isReservedPlacement = (event: GameEvent): boolean =>
+  event.type === 'ENTITY_ADDED' && event.placement !== undefined;
+
+const clearScene = (state: GameState) => {
+  runtimes.delete(state);
+  state.effects = {};
+  state.combatVisuals = [];
+  state.entities = [];
+  state.events = [];
+};
 
 const runtimeFor = (
   state: GameState,
@@ -120,6 +142,7 @@ const game: Module<GameState, Record<string, unknown>> = {
   namespaced: true,
 
   state: (): GameState => ({
+    ...createInitialFactions(),
     effects: {},
     combatVisuals: [],
     mapTiles: getMapTiles(),
@@ -140,20 +163,72 @@ const game: Module<GameState, Record<string, unknown>> = {
   },
 
   mutations: {
-    // Orders issued while the simulation was frozen (paused, or already won or
-    // lost) pile up in the queue; DISCARD_EVENTS drops them before a restart so
-    // they are not replayed at once into the next scenario.
+    // Keep the placements and removals corresponding to registry changes.
     DISCARD_EVENTS(state) {
-      state.events = [];
+      state.events = state.events.filter((event) => {
+        if (event.type === 'ENTITY_REMOVED') return event.factionRemoval === true;
+        return event.type === 'ENTITY_ADDED' && event.placement === 'factionBase';
+      });
     },
 
-    ENQUEUE_EVENT(state, payload: GameEventPayload) {
-      const event = {
-        ...payload,
-        id: state.nextEventId++,
-      } as GameEvent;
+    ENQUEUE_EVENT: enqueueEvent,
 
-      state.events.push(event);
+    ADD_FACTION(state, { faction, base }: { faction: Faction; base: Entity[] }) {
+      if (faction.id !== state.nextFactionId) return;
+      state.nextFactionId++;
+      state.factions.push(faction);
+      for (const entity of base) {
+        enqueueEvent(state, { type: 'ENTITY_ADDED', entity, placement: 'factionBase' });
+      }
+    },
+
+    UPDATE_FACTION(state, { id, changes }: {
+      id: FactionId;
+      changes: FactionChanges;
+    }) {
+      const faction = state.factions.find((item) => item.id === id);
+      if (!faction || (id === state.playerFactionId && changes.isEnemy)) return;
+
+      if (changes.name !== undefined) faction.name = changes.name;
+      if (changes.isEnemy === undefined) return;
+
+      faction.isEnemy = changes.isEnemy;
+      const teamId = factionTeamId(faction);
+      for (const entity of state.entities) {
+        if (entity.factionId === id) entity.groupId = teamId;
+      }
+      for (const event of state.events) {
+        if (event.type === 'ENTITY_ADDED' && event.entity.factionId === id) {
+          event.entity.groupId = teamId;
+        }
+      }
+    },
+
+    REMOVE_FACTION(state, id: FactionId) {
+      const index = state.factions.findIndex((faction) => faction.id === id);
+      if (id === state.playerFactionId || index === -1) return;
+
+      state.factions.splice(index, 1);
+      const ownedEntities = state.entities.filter(
+        (entity) => entity.factionId === id,
+      );
+      const ownedEntityIds = new Set(ownedEntities.map((entity) => entity.id));
+      state.events = state.events.filter((event) => {
+        if (event.type === 'ENTITY_ADDED') {
+          return event.entity.factionId !== id;
+        }
+        if (event.type === 'SPAWN_REQUESTED') {
+          return !ownedEntityIds.has(event.buildingId);
+        }
+        return true;
+      });
+      for (const entity of ownedEntities) {
+        enqueueEvent(state, {
+          type: 'ENTITY_REMOVED',
+          entityId: entity.id,
+          factionRemoval: true,
+        });
+      }
     },
 
     SET_SELECTION(state, selectedIds: string[]) {
@@ -174,9 +249,14 @@ const game: Module<GameState, Record<string, unknown>> = {
 
       runtime.visuals.tick(dt);
 
+      // Apply reserved positions before orders that can choose new positions in this frame.
+      const events = [
+        ...state.events.filter(isReservedPlacement),
+        ...state.events.filter((event) => !isReservedPlacement(event)),
+      ];
       state.entities = advanceFrame(
         state.entities,
-        state.events,
+        events,
         deltaSeconds,
         runtime.actions,
       );
@@ -184,13 +264,11 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.events = [];
     },
 
-    CLEAR_ENTITIES(state) {
-      runtimes.delete(state);
+    CLEAR_ENTITIES: clearScene,
 
-      state.effects = {};
-      state.combatVisuals = [];
-      state.entities = [];
-      state.events = [];
+    RESET_GAME(state) {
+      clearScene(state);
+      Object.assign(state, createInitialFactions());
     },
   },
 
@@ -208,7 +286,7 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
 
     clear({ commit }) {
-      commit('CLEAR_ENTITIES');
+      commit('RESET_GAME');
     },
   },
 };
