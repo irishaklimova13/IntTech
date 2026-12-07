@@ -8,6 +8,9 @@ import gameModule, { type GameState } from '../../src/store/game';
 
 const createGame = () => {
   const store = createStore({ modules: { game: gameModule } });
+  const state = (store.state as { game: GameState }).game;
+  Object.assign(state.nationResourceStocks[state.playerFactionId]!,
+    { wood: 10000, stone: 10000, ore: 10000, gold: 10000 });
   return {
     game: useRtsGame(Math.random, store),
     processFrame: () => store.commit('game/PROCESS_FRAME', 0),

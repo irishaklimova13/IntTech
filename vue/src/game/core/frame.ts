@@ -1,3 +1,5 @@
+import { BUILDING_COSTS, UNIT_COSTS, missingCost, spendCost } from '../resources/costs';
+import { defaultWeapon } from '../combat/weapons';
 import type { GameEvent } from '../../store/game';
 
 import {
@@ -48,6 +50,7 @@ import type { FactionId } from '../nations/types';
 interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
+  report?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
   diplomacy?: CombatDiplomacy;
 }
@@ -458,6 +461,7 @@ const handleSpawnRequest = (
   entities: Entity[],
   event: Extract<GameEvent, { type: 'SPAWN_REQUESTED' }>,
   combat?: Combat,
+  resources?: FrameResources,
 ): void => {
   const building = findBuilding(
     entities,
@@ -468,6 +472,14 @@ const handleSpawnRequest = (
     return;
   }
 
+  const cost = UNIT_COSTS[event.role === 'worker' ? 'worker' :
+    (building.spawnType === 'water' ? 'harpoon' : event.weapon ?? defaultWeapon(building.color))];
+  const stock = building.factionId === undefined ? undefined : resources?.stocks[building.factionId];
+  const missing = missingCost(stock, cost);
+  if (!stock || missing) {
+    resources?.report?.(`Недостаточно ресурсов: ${missing || 'запасы нации не найдены'}`);
+    return;
+  }
   const unit = spawnFromBuilding(
     entities,
     building,
@@ -475,9 +487,13 @@ const handleSpawnRequest = (
     event.role,
   );
 
-  if (!unit || !combat) {
+  if (!unit) {
+    resources?.report?.('Не удалось создать персонажа: нет места или достигнут лимит.');
     return;
   }
+  spendCost(stock, cost);
+  resources?.report?.('');
+  if (!combat) return;
 
   combat.effect(building.id).smoke = 1.5;
 
@@ -660,9 +676,38 @@ const applyEvents = (
         break;
       }
 
-      case 'ENTITY_ADDED':
-        addEntity(entities, event.entity);
+      case 'ENTITY_ADDED': {
+        if (!event.purchase) {
+          addEntity(entities, event.entity);
+          break;
+        }
+        const entity = event.entity;
+        const cost = entity.kind === 'building' ? BUILDING_COSTS[entity.typeId] :
+          UNIT_COSTS[isWorker(entity) ? 'worker' : entity.weapon ?? defaultWeapon(entity.color)];
+        const stock = entity.factionId === undefined ? undefined : resources?.stocks[entity.factionId];
+        if (!cost || !stock) {
+          resources?.report?.('Не найдены стоимость или запасы нации.');
+          break;
+        }
+        const missing = missingCost(stock, cost);
+        if (missing) {
+          resources?.report?.(`Недостаточно ресурсов: ${missing}`);
+          break;
+        }
+        const validTerrain = entity.kind !== 'building' ||
+          Array.from({ length: entity.sizeTiles }, (_, dx) =>
+            Array.from({ length: entity.sizeTiles }, (_, dy) =>
+              isInsideMap(entity.x + dx, entity.y + dy) &&
+              canTraverseTerrain(entity.x + dx, entity.y + dy, 'land'))).flat().every(Boolean);
+        if (!validTerrain || !canAddEntity(entity, entities)) {
+          resources?.report?.('Нельзя разместить объект в этом месте.');
+          break;
+        }
+        addEntity(entities, entity);
+        spendCost(stock, cost);
+        resources?.report?.('');
         break;
+      }
 
       case 'ENTITY_REMOVED':
         removeEntity(entities, event.entityId);
@@ -677,7 +722,7 @@ const applyEvents = (
         break;
 
       case 'SPAWN_REQUESTED':
-        handleSpawnRequest(entities, event, combat);
+        handleSpawnRequest(entities, event, combat, resources);
         break;
 
       case 'BOARD_REQUESTED': {

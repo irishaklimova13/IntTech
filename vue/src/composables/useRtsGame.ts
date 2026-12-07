@@ -1,3 +1,4 @@
+import { BUILDING_COSTS, UNIT_COSTS, missingCost } from '../game/resources/costs';
 import { computed, ref } from 'vue';
 import { useStore, type Store } from 'vuex';
 import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
@@ -399,14 +400,20 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const anchorX = Math.round(x);
     const anchorY = Math.round(y);
     if (ordersBlocked()) return null;
-    if (!canPlaceBuilding(type, anchorX, anchorY)) return null;
+    if (!canPlaceBuilding(type, anchorX, anchorY)) {
+      spawnMessage.value = 'Нельзя построить здание в этом месте.';
+      return null;
+    }
+    const missing = missingCost(nationResourceStocks.value[playerFactionId.value], BUILDING_COSTS[type.id] ?? {});
+    if (missing) { spawnMessage.value = `Недостаточно ресурсов: ${missing}`; return null; }
+    spawnMessage.value = '';
     const building = createBuilding(anchorX, anchorY, type);
     // A building the player raised belongs to the player: without a faction it
     // would count as its own group and the scenario could never be decided.
     const owner = factions.value.find(
       (faction) => faction.id === playerFactionId.value,
     );
-    enqueue({ type: 'ENTITY_ADDED',
+    enqueue({ type: 'ENTITY_ADDED', purchase: true,
       entity: owner ? assignFaction(building, owner) : building });
     return building;
   };
@@ -770,6 +777,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       spawnMessage.value = 'Рядом со зданием нет свободного места.';
       return false;
     }
+    const missing = missingCost(nationResourceStocks.value[building.factionId!], UNIT_COSTS[weapon]);
+    if (missing) { spawnMessage.value = `Недостаточно ресурсов: ${missing}`; return false; }
     spawnMessage.value = '';
     enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon });
     return true;
@@ -803,6 +812,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       spawnMessage.value = 'Рядом со зданием нет свободного места.';
       return false;
     }
+    const missing = missingCost(nationResourceStocks.value[building.factionId!], UNIT_COSTS.worker);
+    if (missing) { spawnMessage.value = `Недостаточно ресурсов: ${missing}`; return false; }
     spawnMessage.value = '';
     enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' });
     return true;
@@ -860,7 +871,9 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       factionPlacementMessage.value = 'Рядом нет свободного места для бойца.';
       return false;
     }
-    enqueue({ type: 'ENTITY_ADDED', entity: unit, placement: 'factionUnit' });
+    const missing = missingCost(nationResourceStocks.value[factionId], UNIT_COSTS[unit.weapon ?? 'spear']);
+    if (missing) { factionPlacementMessage.value = `Недостаточно ресурсов: ${missing}`; return false; }
+    enqueue({ type: 'ENTITY_ADDED', entity: unit, placement: 'factionUnit', purchase: true });
     factionPlacementMessage.value = '';
     return true;
   };
@@ -931,6 +944,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     canControlSelectedBuilding, canSpawnCombatFromSelected,
     canSpawnWorkerFromSelected, selectedAllowedWeapons,
     resourceSources, nationResourceStocks, getResourceAt,
+    economyMessage: computed(() => gameState.value.economyMessage),
     selectedProducerCount, PRODUCER_LIMIT,
     factions, factionRelations, playerFactionId, factionParticipantCount,
     factionUnitCounts, gameStatus, canSpawnFactionUnits,

@@ -35,7 +35,7 @@
                   :key="weapon"
                   :value="weapon"
                 >
-                  {{ WEAPONS[weapon].name }}
+                  {{ WEAPONS[weapon].name }} — {{ formatCost(UNIT_COSTS[weapon]) }}
                 </option>
               </select>
 
@@ -49,6 +49,7 @@
                   {{ game.selectedBuilding.value.spawnType === 'water' ? '⛵' : '⚔' }}
                 </span>
                 <span class="cmd-label">{{ spawnButtonLabel }}</span>
+                <small>{{ formatCost(UNIT_COSTS[game.selectedBuilding.value.spawnType === 'water' ? 'harpoon' : game.spawnWeapon.value]) }}</small>
               </button>
             </div>
 
@@ -61,6 +62,7 @@
             >
               <span class="cmd-icon">⛏</span>
               <span class="cmd-label">Рабочий</span>
+              <small>{{ formatCost(UNIT_COSTS.worker) }}</small>
             </button>
           </template>
 
@@ -169,6 +171,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { UNIT_COSTS, formatCost } from '../../game/resources/costs';
 import type { useRtsGame } from '../../composables/useRtsGame';
 import { WEAPONS, type WeaponType } from '../../game/combat/weapons';
 import { isWorker, type BuildingType } from '../../game/entities/entities';
@@ -218,6 +221,8 @@ const formationLabel = computed(() =>
 );
 
 const feedbackLine = computed(() => {
+  if (props.game.spawnMessage.value) return props.game.spawnMessage.value;
+  if (props.game.economyMessage.value) return props.game.economyMessage.value;
   if (props.selectedBuildingType) {
     return `Строительство: ${props.selectedBuildingType.name} — ЛКМ поставить · ПКМ/Esc отмена`;
   }

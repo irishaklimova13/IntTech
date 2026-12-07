@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from 'vuex';
+import { STARTING_RESOURCES } from '../../src/game/resources/costs';
 import { useRtsGame } from '../../src/composables/useRtsGame';
 import { BUILDING_TYPES } from '../../src/game/entities/buildings';
 import { createBuilding, createWorker, isWorker } from '../../src/game/entities/entities';
@@ -15,6 +16,11 @@ const setup = () => {
   const store = createStore({ strict: true, modules: { game: gameModule } });
   const game = useRtsGame(() => 1, store);
   const state = () => (store.state as { game: GameState }).game;
+  const zeroStock = (id: FactionId) => {
+    const stocks = { ...state().nationResourceStocks, [id]: createResourceStock() };
+    store.replaceState({ game: { ...state(), nationResourceStocks: stocks } });
+  };
+  state().factions.forEach(({ id }) => zeroStock(id));
   const enqueue = (event: GameEventPayload) => store.commit('game/ENQUEUE_EVENT', event);
   const step = (frames = 1) => {
     for (let frame = 0; frame < frames; frame++) {
@@ -24,6 +30,7 @@ const setup = () => {
   const addFaction = () => {
     const id = game.addFaction();
     assert.ok(id !== undefined);
+    zeroStock(id);
     return id;
   };
   return { store, game, state, enqueue, step, addFaction };
@@ -131,7 +138,9 @@ test('a player warehouse and its recruit use the configured player faction ID', 
   const { store, game, state, step, addFaction } = setup();
   const playerFactionId = addFaction();
   step();
-  store.replaceState({ game: { ...state(), playerFactionId } });
+  store.replaceState({ game: { ...state(), playerFactionId, nationResourceStocks: {
+    ...state().nationResourceStocks, [playerFactionId]: { ...STARTING_RESOURCES },
+  } } });
 
   const warehouse = game.placeBuilding(warehouseType, -9, -9);
   assert.ok(warehouse);
@@ -199,7 +208,7 @@ test('scenario restart preserves factions and stocks, full reset restores defaul
   const { store, game, state, enqueue, step, addFaction } = setup();
   const initialFactions = state().factions.map((faction) => ({ ...faction }));
   const initialStocks = Object.fromEntries(
-    initialFactions.map(({ id }) => [id, createResourceStock()]),
+    initialFactions.map(({ id }) => [id, { ...STARTING_RESOURCES }]),
   );
   const nextId = state().nextFactionId;
   const id = addFaction();

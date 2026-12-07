@@ -165,6 +165,9 @@ test('spawning without a building is blocked once gameplay has started', () => {
 test('instant building spawn places units without overlap around 1x1, 2x2 and 3x3 buildings', () => {
   const { store, game, state, enqueue, step, factionById } = setup();
   const player = factionById(1);
+  store.replaceState({ game: { ...state(), nationResourceStocks: {
+    ...state().nationResourceStocks, [player.id]: { wood: 10000, stone: 10000, ore: 10000, gold: 10000 },
+  } } });
   const buildings = [
     assignFaction(createBuilding(-10, -10, buildingType('house')), player),
     assignFaction(createBuilding(-5, -10, buildingType('workshop')), player),

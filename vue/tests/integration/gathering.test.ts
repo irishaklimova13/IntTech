@@ -29,6 +29,10 @@ function setup(
   });
 
   store.commit('game/CONFIGURE_RANDOM', () => 1);
+  const gameState = (store.state as { game: GameState }).game;
+  for (const stock of Object.values(gameState.nationResourceStocks)) {
+    if (stock) Object.assign(stock, { wood: 0, stone: 0, ore: 0, gold: 0 });
+  }
 
   const state = () =>
     (store.state as { game: GameState }).game;
@@ -142,6 +146,7 @@ test('worker recruitment works through the game event queue', () => {
   house.factionId = 1;
 
   const b = setup([house]);
+  Object.assign(b.state().nationResourceStocks[1]!, { wood: 10, gold: 10 });
 
   b.event({
     type: 'SPAWN_REQUESTED',
