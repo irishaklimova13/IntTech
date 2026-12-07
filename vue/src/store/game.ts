@@ -176,6 +176,10 @@ const runtimeFor = (
       state.effects,
       visuals.add,
       random,
+      {
+        factions: state.factions,
+        factionRelations: state.factionRelations,
+      },
     );
 
     runtime = { visuals, actions };
@@ -243,7 +247,31 @@ const game: Module<GameState, Record<string, unknown>> = {
       second: FactionId;
       relation: FactionRelation;
     }) {
-      setFactionRelation(state.factionRelations, state.factions, first, second, relation);
+      const updated = setFactionRelation(
+        state.factionRelations,
+        state.factions,
+        first,
+        second,
+        relation,
+      );
+      if (!updated) return;
+
+      if (first === state.playerFactionId || second === state.playerFactionId) {
+        const otherId = first === state.playerFactionId ? second : first;
+        const other = state.factions.find((item) => item.id === otherId);
+        if (!other) return;
+
+        other.isEnemy = relation === 'rival';
+        const teamId = factionTeamId(other);
+        for (const entity of state.entities) {
+          if (entity.factionId === otherId) entity.groupId = teamId;
+        }
+        for (const event of state.events) {
+          if (event.type === 'ENTITY_ADDED' && event.entity.factionId === otherId) {
+            event.entity.groupId = teamId;
+          }
+        }
+      }
     },
 
     UPDATE_FACTION(state, { id, changes }: {
@@ -257,6 +285,13 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (changes.isEnemy === undefined) return;
 
       faction.isEnemy = changes.isEnemy;
+      setFactionRelation(
+        state.factionRelations,
+        state.factions,
+        state.playerFactionId,
+        id,
+        changes.isEnemy ? 'rival' : 'allied',
+      );
       const teamId = factionTeamId(faction);
       for (const entity of state.entities) {
         if (entity.factionId === id) entity.groupId = teamId;
@@ -331,6 +366,10 @@ const game: Module<GameState, Record<string, unknown>> = {
           sources: state.resourceSources,
           stocks: state.nationResourceStocks,
           factionIds: new Set(state.factions.map(({ id }) => id)),
+          diplomacy: {
+            factions: state.factions,
+            factionRelations: state.factionRelations,
+          },
         },
       );
 

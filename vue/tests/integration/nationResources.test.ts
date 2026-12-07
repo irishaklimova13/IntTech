@@ -88,12 +88,21 @@ const queueDelivery = (
 };
 
 test('four registered factions keep separate stocks across frame processing', () => {
-  const { game, state, enqueue, step, addFaction } = setup();
-  // Keep the new base guards on the workers' legacy team to isolate delivery.
+  const { store, game, state, enqueue, step, addFaction } = setup();
+  // Keep all four factions allied so base guards do not interfere with delivery.
   game.updateFaction(addFaction(), { isEnemy: false });
   game.updateFaction(addFaction(), { isEnemy: false });
   const ids = state().factions.map(({ id }) => id);
   assert.equal(ids.length, 4);
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      store.commit('game/SET_FACTION_RELATION', {
+        first: ids[i]!,
+        second: ids[j]!,
+        relation: 'allied',
+      });
+    }
+  }
   for (const id of ids) {
     assert.deepEqual(state().nationResourceStocks[id], createResourceStock());
   }
