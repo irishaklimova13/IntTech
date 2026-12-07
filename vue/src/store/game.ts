@@ -371,6 +371,7 @@ const game: Module<GameState, Record<string, unknown>> = {
           stocks: state.nationResourceStocks,
           report: (message: string) => { state.economyMessage = message; },
           factionIds: new Set(state.factions.map(({ id }) => id)),
+          playerFactionId: state.playerFactionId,
           diplomacy: {
             factions: state.factions,
             factionRelations: state.factionRelations,

@@ -5,8 +5,10 @@ import { useRtsGame } from '../../src/composables/useRtsGame';
 import {
   canBuildingSpawn,
   isEnemy,
+  isFriendly,
   spawnFromBuilding,
 } from '../../src/game/combat/unitActions';
+import type { FactionRelation } from '../../src/game/diplomacy/relations';
 import {
   BUILDING_TYPES,
   distanceFromBuildingFootprint,
@@ -56,8 +58,23 @@ const setup = () => {
   };
   const get = (id: string) =>
     state().entities.find((entity) => entity.id === id);
+  const setRelation = (
+    first: FactionId,
+    second: FactionId,
+    relation: FactionRelation,
+  ) => store.commit('game/SET_FACTION_RELATION', { first, second, relation });
 
-  return { store, game, state, enqueue, step, factionById, addFaction, get };
+  return {
+    store,
+    game,
+    state,
+    enqueue,
+    step,
+    factionById,
+    addFaction,
+    get,
+    setRelation,
+  };
 };
 
 const buildingType = (id: string) =>
@@ -71,7 +88,10 @@ test('building recruitment requires selecting an owned appropriate building', ()
   const ownHouse = assignFaction(createBuilding(-10, -10, buildingType('house')), player);
   const ownWarehouse = assignFaction(createBuilding(-6, -10, buildingType('warehouse')), player);
   const ownFortress = assignFaction(createBuilding(-10, -6, buildingType('fortress')), player);
-  const ownHarbor = assignFaction(createBuilding(-3, -3, { name: 'Причал', color: player.color }), player);
+  const ownHarbor = assignFaction(
+    createBuilding(-3, -3, { name: 'Причал', color: player.color }),
+    player,
+  );
   ownHarbor.spawnType = 'water';
   const enemyHouse = assignFaction(createBuilding(8, 8, buildingType('house')), opponent);
 
@@ -162,7 +182,7 @@ test('spawning without a building is blocked once gameplay has started', () => {
   assert.equal(state().entities.length, 0);
 });
 
-test('instant building spawn places units without overlap around 1x1, 2x2 and 3x3 buildings', () => {
+test('instant building spawn avoids overlap around 1x1, 2x2 and 3x3 buildings', () => {
   const { store, game, state, enqueue, step, factionById } = setup();
   const player = factionById(1);
   store.replaceState({ game: { ...state(), nationResourceStocks: {
@@ -203,7 +223,7 @@ test('instant building spawn places units without overlap around 1x1, 2x2 and 3x
   }
 });
 
-test('right-clicking enemy units and buildings attacks and destroys them while ignoring allies', () => {
+test('right-clicking enemies attacks and destroys them while ignoring allies', () => {
   const { store, game, state, enqueue, step, factionById, get } = setup();
   const player = factionById(1);
   const opponent = factionById(2);
@@ -338,9 +358,18 @@ test('damage and attack speed accurately govern DPS and zero attackSpeed deals n
   fastAttacker.attackDamage = 12;
   assert.equal(fastAttacker.strength, 12);
 
-  const targetFast = assignFaction(createBuilding(-7, -8, { color: opponent.color, maxHp: 500 }), opponent);
-  const targetSlow = assignFaction(createBuilding(0, -8, { color: opponent.color, maxHp: 500 }), opponent);
-  const targetZero = assignFaction(createBuilding(7, -8, { color: opponent.color, maxHp: 500 }), opponent);
+  const targetFast = assignFaction(
+    createBuilding(-7, -8, { color: opponent.color, maxHp: 500 }),
+    opponent,
+  );
+  const targetSlow = assignFaction(
+    createBuilding(0, -8, { color: opponent.color, maxHp: 500 }),
+    opponent,
+  );
+  const targetZero = assignFaction(
+    createBuilding(7, -8, { color: opponent.color, maxHp: 500 }),
+    opponent,
+  );
 
   for (const entity of [
     fastAttacker,
@@ -374,8 +403,8 @@ test('damage and attack speed accurately govern DPS and zero attackSpeed deals n
   assert.equal(zeroDamage, 0);
 });
 
-test('three independent rival factions fight each other and respect non-transitive diplomacy', () => {
-  const { game, state, enqueue, step, factionById, addFaction, get } = setup();
+test('three rival factions fight each other and respect non-transitive diplomacy', () => {
+  const { state, enqueue, step, factionById, addFaction, get, setRelation } = setup();
   const thirdId = addFaction();
   step();
   // Clear auto-generated base so we can test isolated multi-group combat precisely.
@@ -416,8 +445,8 @@ test('three independent rival factions fight each other and respect non-transiti
   assert.ok(get(u2.id)!.hp < 200, 'faction 3 must retaliate against rival faction 2');
 
   // Sign non-transitive alliances: 1 <-> 2 allied, 2 <-> 3 allied, 1 <-> 3 still rival!
-  game.setFactionRelation(1, 2, 'allied');
-  game.setFactionRelation(2, thirdId, 'allied');
+  setRelation(1, 2, 'allied');
+  setRelation(2, thirdId, 'allied');
   step(5);
   const hp2AfterPeace = get(u2.id)!.hp;
   const hp3AfterPeace = get(u3.id)!.hp;
@@ -457,7 +486,7 @@ test('rival non-player factions cannot board each other boats', () => {
 });
 
 test('multi-group victory and defeat consider units, buildings and alliances', () => {
-  const { game, state, enqueue, step, factionById, addFaction } = setup();
+  const { game, state, enqueue, step, factionById, addFaction, setRelation } = setup();
   const thirdId = addFaction();
   step();
   for (const entity of [...state().entities]) {
@@ -489,12 +518,12 @@ test('multi-group victory and defeat consider units, buildings and alliances', (
   assert.equal(game.gameStatus.value, 'running');
 
   // Allying with faction 3 leaves no living rivals -> player wins!
-  game.setFactionRelation(1, thirdId, 'allied');
+  setRelation(1, thirdId, 'allied');
   game.evaluateOutcome();
   assert.equal(game.gameStatus.value, 'won');
 
   // Restart with rival 3 hostile again; removing player's last building triggers defeat.
-  game.setFactionRelation(1, thirdId, 'rival');
+  setRelation(1, thirdId, 'rival');
   game.gameStatus.value = 'running';
   enqueue({ type: 'ENTITY_REMOVED', entityId: playerBuilding.id });
   step();
@@ -515,4 +544,242 @@ test('spawnFromBuilding refuses spawning into a completely blocked neighborhood'
     }
   }
   assert.equal(spawnFromBuilding(entities, house, 'spear'), null);
+});
+
+test('SPAWN_REQUESTED rejects foreign enemy and allied buildings at frame level', () => {
+  const { state, enqueue, step, factionById, addFaction, setRelation } = setup();
+  const thirdId = addFaction();
+  step();
+  for (const entity of [...state().entities]) {
+    enqueue({ type: 'ENTITY_REMOVED', entityId: entity.id });
+  }
+  step();
+
+  const player = factionById(1);
+  const opponent = factionById(2);
+  const ally = factionById(thirdId);
+  setRelation(player.id, ally.id, 'allied');
+
+  const ownHouse = assignFaction(createBuilding(-10, -10, buildingType('house')), player);
+  const enemyHouse = assignFaction(createBuilding(6, -10, buildingType('house')), opponent);
+  const allyHouse = assignFaction(createBuilding(6, 6, buildingType('house')), ally);
+
+  for (const building of [ownHouse, enemyHouse, allyHouse]) {
+    enqueue({ type: 'ENTITY_ADDED', entity: building });
+  }
+  step();
+
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: enemyHouse.id, weapon: 'spear' });
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: enemyHouse.id, role: 'worker' });
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: allyHouse.id, weapon: 'bow' });
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: allyHouse.id, role: 'worker' });
+  step();
+
+  assert.equal(state().entities.filter((e) => e.kind === 'unit').length, 0);
+  assert.equal(state().effects[enemyHouse.id]?.smoke ?? 0, 0);
+  assert.equal(state().effects[allyHouse.id]?.smoke ?? 0, 0);
+
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: ownHouse.id, weapon: 'spear' });
+  step();
+
+  const spawned = state().entities.filter((e): e is Unit => e.kind === 'unit');
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0]!.producerId, ownHouse.id);
+  assert.equal(spawned[0]!.factionId, player.id);
+});
+
+test('destroying a building before SPAWN_REQUESTED executes prevents recruitment', () => {
+  const { state, enqueue, step, factionById, get } = setup();
+  const player = factionById(1);
+  const doomedByDamage = assignFaction(createBuilding(-10, -10, buildingType('house')), player);
+  const doomedByRemoval = assignFaction(createBuilding(-6, -10, buildingType('house')), player);
+
+  enqueue({ type: 'ENTITY_ADDED', entity: doomedByDamage });
+  enqueue({ type: 'ENTITY_ADDED', entity: doomedByRemoval });
+  step();
+
+  enqueue({
+    type: 'DAMAGE_REQUESTED',
+    entityId: doomedByDamage.id,
+    amount: doomedByDamage.maxHp,
+  });
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: doomedByDamage.id, weapon: 'spear' });
+
+  enqueue({ type: 'ENTITY_REMOVED', entityId: doomedByRemoval.id });
+  enqueue({ type: 'SPAWN_REQUESTED', buildingId: doomedByRemoval.id, role: 'worker' });
+  step();
+
+  assert.equal(get(doomedByDamage.id), undefined);
+  assert.equal(get(doomedByRemoval.id), undefined);
+  assert.equal(state().entities.filter((e) => e.kind === 'unit').length, 0);
+});
+
+test('becoming allied mid-swing cancels pending attack without dealing damage', () => {
+  const { state, enqueue, step, factionById, get, setRelation } = setup();
+  const player = factionById(1);
+  const opponent = factionById(2);
+
+  const attacker = assignFaction(createUnit(-6, -8, player.color, 'land', {
+    weapon: 'spear',
+    strength: 25,
+    attackSpeed: 1,
+    maxHealth: 100,
+    health: 100,
+  }), player);
+  const target = assignFaction(createUnit(-5, -8, opponent.color, 'land', {
+    weapon: 'spear',
+    strength: 25,
+    attackSpeed: 1,
+    maxHealth: 100,
+    health: 100,
+  }), opponent);
+
+  enqueue({ type: 'ENTITY_ADDED', entity: attacker });
+  enqueue({ type: 'ENTITY_ADDED', entity: target });
+  enqueue({ type: 'ATTACK_REQUESTED', entityId: attacker.id, targetId: target.id });
+  // Period 1s -> windup 0.22s; two 0.05s frames leave the swing in progress.
+  step(2, 0.05);
+
+  assert.ok((state().effects[attacker.id]?.strike ?? 0) > 0);
+  assert.equal(state().effects[attacker.id]?.engaged, true);
+  assert.equal(get(target.id)?.hp, 100);
+  assert.equal(get(attacker.id)?.hp, 100);
+
+  setRelation(player.id, opponent.id, 'allied');
+  step(25, 0.05);
+
+  assert.equal(get(target.id)?.hp, 100);
+  assert.equal(get(attacker.id)?.hp, 100);
+  assert.equal(state().effects[attacker.id]?.strike ?? 0, 0);
+  assert.equal(state().effects[attacker.id]?.engaged, false);
+  assert.equal(get(attacker.id)?.activeCommand, null);
+});
+
+test('Shift-queued attack waits for current move order before engaging enemy', () => {
+  const { store, game, enqueue, step, factionById, get } = setup();
+  const player = factionById(1);
+  const opponent = factionById(2);
+
+  const knight = assignFaction(createUnit(-10, -8, player.color, 'land', {
+    weapon: 'axe',
+    strength: 25,
+    attackSpeed: 2,
+    maxHealth: 150,
+    health: 150,
+  }), player);
+  const enemy = assignFaction(createUnit(-6, -8, opponent.color, 'land', {
+    strength: 0,
+    maxHealth: 40,
+    health: 40,
+  }), opponent);
+
+  enqueue({ type: 'ENTITY_ADDED', entity: knight });
+  enqueue({ type: 'ENTITY_ADDED', entity: enemy });
+  step();
+
+  store.commit('game/SET_SELECTION', [knight.id]);
+  const waypointScreen = game.worldToScreen(-10, -4);
+  game.commandMoveTo(waypointScreen.x, waypointScreen.y, false);
+  step();
+
+  const enemyScreen = game.worldToScreen(enemy.x, enemy.y);
+  game.commandMoveTo(enemyScreen.x, enemyScreen.y - 20, true);
+  step();
+
+  const queuedKnight = get(knight.id) as Unit;
+  assert.equal(queuedKnight.activeCommand?.type, 'MOVE');
+  assert.equal(queuedKnight.commandsQueue.length, 1);
+  assert.equal(queuedKnight.commandsQueue[0]?.type, 'ATTACK');
+  assert.equal(queuedKnight.commandsQueue[0]?.targetId, enemy.id);
+  assert.equal(get(enemy.id)?.hp, 40);
+
+  let reachedWaypointBeforeCombat = false;
+  for (let i = 0; i < 60; i++) {
+    step();
+    const current = get(knight.id) as Unit;
+    if (Math.hypot(current.x + 10, current.y + 4) < 0.35) {
+      assert.equal(get(enemy.id)?.hp, 40);
+      reachedWaypointBeforeCombat = true;
+      break;
+    }
+  }
+  assert.equal(reachedWaypointBeforeCombat, true);
+
+  step(120);
+  assert.equal(get(enemy.id), undefined);
+  assert.equal((get(knight.id) as Unit).commandsQueue.length, 0);
+});
+
+test('unknown and deleted faction IDs are neither enemies nor allies', () => {
+  const { game, state, enqueue, step, factionById, addFaction, get } = setup();
+  const removedId = addFaction();
+  step();
+  for (const entity of [...state().entities]) {
+    enqueue({ type: 'ENTITY_REMOVED', entityId: entity.id });
+  }
+  step();
+
+  const player = factionById(1);
+  const removedFaction = factionById(removedId);
+  game.removeFaction(removedId);
+  step();
+
+  const diplomacy = {
+    factions: state().factions,
+    factionRelations: state().factionRelations,
+  };
+  const playerUnit = assignFaction(createUnit(-8, -8, player.color), player);
+  const removedUnit = assignFaction(createUnit(-7, -8, removedFaction.color), removedFaction);
+  const unknownUnit = createUnit(-6, -8, '#94a3b8');
+  unknownUnit.factionId = 999;
+  const unknownBoat = createUnit(1, 0, '#94a3b8', 'water');
+  unknownBoat.factionId = 999;
+
+  for (const invalid of [-1, 0.5, Number.NaN, 999, removedId]) {
+    const probe = createUnit(0, 0);
+    probe.factionId = invalid;
+    assert.equal(isEnemy(playerUnit, probe, diplomacy), false);
+    assert.equal(isFriendly(playerUnit, probe, diplomacy), false);
+    assert.equal(isEnemy(probe, removedUnit, diplomacy), false);
+    assert.equal(isFriendly(probe, removedUnit, diplomacy), false);
+  }
+
+  for (const entity of [playerUnit, removedUnit, unknownUnit, unknownBoat]) {
+    enqueue({ type: 'ENTITY_ADDED', entity });
+  }
+  step();
+
+  enqueue({ type: 'ATTACK_REQUESTED', entityId: playerUnit.id, targetId: removedUnit.id });
+  enqueue({ type: 'ATTACK_REQUESTED', entityId: playerUnit.id, targetId: unknownUnit.id });
+  enqueue({ type: 'BOARD_REQUESTED', entityId: playerUnit.id, boatId: unknownBoat.id });
+  step(20);
+
+  assert.equal(get(removedUnit.id)?.hp, removedUnit.maxHp);
+  assert.equal(get(unknownUnit.id)?.hp, unknownUnit.maxHp);
+  assert.equal((get(playerUnit.id) as Unit).transportId, undefined);
+});
+
+test('initial relations are editable in editor but locked during gameplay', () => {
+  const { game, factionById } = setup();
+  assert.equal('setFactionRelation' in game, false);
+  assert.equal(game.canConfigureRelations.value, true);
+
+  game.updateFaction(2, { isEnemy: false });
+  assert.equal(game.getRelation(1, 2), 'allied');
+  assert.equal(factionById(2).isEnemy, false);
+
+  game.updateFaction(2, { isEnemy: true });
+  assert.equal(game.getRelation(1, 2), 'rival');
+  assert.equal(factionById(2).isEnemy, true);
+
+  game.startScenario();
+  assert.equal(game.canConfigureRelations.value, false);
+  game.updateFaction(2, { isEnemy: false });
+  assert.equal(game.getRelation(1, 2), 'rival');
+  assert.equal(factionById(2).isEnemy, true);
+
+  game.togglePause();
+  game.updateFaction(2, { isEnemy: false, name: 'Враг' });
+  assert.equal(game.getRelation(1, 2), 'rival');
+  assert.equal(factionById(2).name, 'Враг');
 });

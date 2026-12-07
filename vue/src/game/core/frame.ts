@@ -52,6 +52,7 @@ interface FrameResources {
   stocks: NationResourceStocks;
   report?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
+  playerFactionId?: FactionId;
   diplomacy?: CombatDiplomacy;
 }
 
@@ -457,6 +458,27 @@ const isRallyPositionOccupied = (
     );
   });
 
+const isAllowedSpawnBuilding = (
+  building: Building,
+  resources?: FrameResources,
+): boolean => {
+  if (building.factionId === undefined) {
+    return true;
+  }
+
+  if (
+    resources?.factionIds &&
+    !resources.factionIds.has(building.factionId)
+  ) {
+    return false;
+  }
+
+  return (
+    resources?.playerFactionId === undefined ||
+    building.factionId === resources.playerFactionId
+  );
+};
+
 const handleSpawnRequest = (
   entities: Entity[],
   event: Extract<GameEvent, { type: 'SPAWN_REQUESTED' }>,
@@ -468,7 +490,7 @@ const handleSpawnRequest = (
     event.buildingId,
   );
 
-  if (!building) {
+  if (!building || !isAllowedSpawnBuilding(building, resources)) {
     return;
   }
 
