@@ -210,6 +210,9 @@ export function createUnitActions(
   const hostile = (first: Entity, second: Entity) =>
     isEnemy(first, second, diplomacy);
 
+  const friendly = (first: Entity, second: Entity) =>
+    isFriendly(first, second, diplomacy);
+
   const medicine = (unit: Unit): MedicineState => {
     let state = medicines.get(unit.id);
     if (!state) {
@@ -409,7 +412,7 @@ export function createUnitActions(
         isWorker(candidate) ||
         candidate.transportId ||
         candidate.hp <= 0 ||
-        hostile(candidate, victim) ||
+        !friendly(candidate, victim) ||
         !hostile(candidate, attacker) ||
         candidate.path.length > 0 ||
         orders.has(candidate.id) ||

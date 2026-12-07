@@ -63,7 +63,11 @@
           <button
             class="faction-btn"
             type="button"
-            :disabled="faction.id === game.playerFactionId.value"
+            :disabled="
+              faction.id === game.playerFactionId.value ||
+              !game.canConfigureRelations.value
+            "
+            :title="relationToggleTitle"
             @click="toggleFactionRole(faction.id, faction.isEnemy)"
           >
             {{ faction.isEnemy ? 'Союз' : 'Война' }}
@@ -78,30 +82,6 @@
             @click="game.removeFaction(faction.id)"
           >
             ×
-          </button>
-        </div>
-      </div>
-
-      <div v-if="nonPlayerPairs.length" class="diplomacy-section">
-        <div class="diplomacy-title">Дипломатия между фракциями</div>
-        <div
-          v-for="pair in nonPlayerPairs"
-          :key="pair.key"
-          class="diplomacy-row"
-        >
-          <span class="pair-names">
-            <span class="mini-dot" :style="{ background: pair.first.color }"></span>
-            {{ pair.first.name }} ↔
-            <span class="mini-dot" :style="{ background: pair.second.color }"></span>
-            {{ pair.second.name }}
-          </span>
-          <button
-            class="relation-btn"
-            :class="pair.relation"
-            type="button"
-            @click="togglePairRelation(pair.first.id, pair.second.id, pair.relation)"
-          >
-            {{ pair.relation === 'allied' ? 'Союзники' : 'Враги' }}
           </button>
         </div>
       </div>
@@ -125,9 +105,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
-import type { FactionRelation } from '../../game/diplomacy/relations';
 import type { ResourceType } from '../../game/entities/entities';
-import type { Faction, FactionId } from '../../game/nations/types';
+import type { FactionId } from '../../game/nations/types';
 import { RESOURCE_NAMES } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
@@ -151,6 +130,12 @@ const spawnFactionTitle = computed(() =>
     : 'Во время игры создание персонажей доступно только из выбранного здания',
 );
 
+const relationToggleTitle = computed(() =>
+  props.game.canConfigureRelations.value
+    ? 'Настроить исходные отношения до запуска сценария'
+    : 'Во время игры изменение отношений недоступно',
+);
+
 const statusBanner = computed(() =>
   props.game.factionPlacementMessage.value ||
   (props.game.gameStatus.value !== 'running' ? props.game.gameMessage.value : ''),
@@ -168,44 +153,6 @@ const roleClass = (factionId: FactionId, isEnemy: boolean): string => {
 
 const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
   props.game.updateFaction(factionId, { isEnemy: !isEnemy });
-};
-
-const nonPlayerPairs = computed(() => {
-  const others = props.game.factions.value.filter(
-    (faction) => faction.id !== props.game.playerFactionId.value,
-  );
-  const pairs: {
-    key: string;
-    first: Faction;
-    second: Faction;
-    relation: FactionRelation;
-  }[] = [];
-
-  for (let i = 0; i < others.length; i++) {
-    for (let j = i + 1; j < others.length; j++) {
-      const first = others[i]!;
-      const second = others[j]!;
-      pairs.push({
-        key: `${first.id}:${second.id}`,
-        first,
-        second,
-        relation: props.game.getRelation(first.id, second.id) ?? 'rival',
-      });
-    }
-  }
-  return pairs;
-});
-
-const togglePairRelation = (
-  first: FactionId,
-  second: FactionId,
-  current: FactionRelation,
-) => {
-  props.game.setFactionRelation(
-    first,
-    second,
-    current === 'allied' ? 'rival' : 'allied',
-  );
 };
 </script>
 
@@ -286,8 +233,7 @@ const togglePairRelation = (
   gap: 6px;
 }
 
-.faction-dot,
-.mini-dot {
+.faction-dot {
   display: inline-block;
   width: 9px;
   height: 9px;
@@ -335,7 +281,6 @@ const togglePairRelation = (
 
 .faction-btn,
 .faction-remove,
-.relation-btn,
 .add-faction {
   padding: 4px 8px;
   border: 1px solid #475569;
@@ -346,8 +291,7 @@ const togglePairRelation = (
   cursor: pointer;
 }
 
-.faction-btn:hover:not(:disabled),
-.relation-btn:hover {
+.faction-btn:hover:not(:disabled) {
   border-color: #94a3b8;
   background: #3f5069;
 }
@@ -361,45 +305,6 @@ const togglePairRelation = (
   margin-left: auto;
   color: #fca5a5;
   font-weight: 700;
-}
-
-.diplomacy-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid #334155;
-}
-
-.diplomacy-title {
-  color: #94a3b8;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.diplomacy-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.pair-names {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #e2e8f0;
-  font-size: 11px;
-}
-
-.relation-btn.allied {
-  border-color: #22c55e;
-  background: #166534;
-}
-
-.relation-btn.rival {
-  border-color: #ef4444;
-  background: #7f1d1d;
 }
 
 .add-faction {
