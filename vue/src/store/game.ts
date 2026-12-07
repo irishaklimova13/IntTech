@@ -18,6 +18,13 @@ import {
 import { getMapTiles, type MapTile } from '../game/map/terrain';
 import { createInitialFactions, factionTeamId } from '../game/nations/factions';
 import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
+import {
+  initializeFactionRelations,
+  removeFactionRelations,
+  setFactionRelation,
+  type FactionRelation,
+  type FactionRelations,
+} from '../game/diplomacy/relations';
 
 import {
   createResourceStock,
@@ -101,6 +108,7 @@ export type GameEvent = GameEventPayload & { id: number };
 
 export interface GameState {
   factions: Faction[];
+  factionRelations: FactionRelations;
   playerFactionId: FactionId;
   nextFactionId: FactionId;
   effects: Record<string, UnitEffects>;
@@ -129,11 +137,13 @@ const isReservedPlacement = (event: GameEvent): boolean =>
 
 const createNationState = () => {
   const initial = createInitialFactions();
+  const factionRelations: FactionRelations = {};
   const nationResourceStocks: NationResourceStocks = {};
   for (const { id } of initial.factions) {
+    initializeFactionRelations(factionRelations, initial.factions, id);
     nationResourceStocks[id] = createResourceStock();
   }
-  return { ...initial, nationResourceStocks };
+  return { ...initial, factionRelations, nationResourceStocks };
 };
 
 const targetsOwnedEntity = (event: GameEvent, ownedIds: ReadonlySet<string>): boolean =>
@@ -221,10 +231,19 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (faction.id !== state.nextFactionId) return;
       state.nextFactionId++;
       state.factions.push(faction);
+      initializeFactionRelations(state.factionRelations, state.factions, faction.id);
       state.nationResourceStocks[faction.id] = createResourceStock();
       for (const entity of base) {
         enqueueEvent(state, { type: 'ENTITY_ADDED', entity, placement: 'factionBase' });
       }
+    },
+
+    SET_FACTION_RELATION(state, { first, second, relation }: {
+      first: FactionId;
+      second: FactionId;
+      relation: FactionRelation;
+    }) {
+      setFactionRelation(state.factionRelations, state.factions, first, second, relation);
     },
 
     UPDATE_FACTION(state, { id, changes }: {
@@ -254,6 +273,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (id === state.playerFactionId || index === -1) return;
 
       state.factions.splice(index, 1);
+      removeFactionRelations(state.factionRelations, id);
       delete state.nationResourceStocks[id];
       const ownedEntities = state.entities.filter(
         (entity) => entity.factionId === id,

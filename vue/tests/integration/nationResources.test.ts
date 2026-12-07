@@ -31,6 +31,43 @@ const setup = () => {
 
 const warehouseType = BUILDING_TYPES.find(({ id }) => id === 'warehouse')!;
 
+test('alliances neither allow foreign unloading nor merge resource stocks', () => {
+  const { store, state, enqueue, step } = setup();
+  const [player, opponent] = state().factions.map(({ id }) => id);
+  assert.ok(player !== undefined && opponent !== undefined);
+  store.commit('game/SET_FACTION_RELATION', {
+    first: player,
+    second: opponent,
+    relation: 'allied',
+  });
+
+  const worker = createWorker(-8, -8);
+  worker.factionId = player;
+  const foreignWarehouse = createBuilding(-5, -8, warehouseType);
+  foreignWarehouse.factionId = opponent;
+  const source = createResourceSource('alliance_wood', 'wood', -9, -8, 40);
+  enqueue({ type: 'ENTITY_ADDED', entity: worker });
+  enqueue({ type: 'ENTITY_ADDED', entity: foreignWarehouse });
+  enqueue({ type: 'RESOURCE_ADDED', resource: source });
+  const order = { type: 'GATHER_REQUESTED', entityId: worker.id, resourceId: source.id } as const;
+  enqueue(order);
+
+  step(500);
+  const loaded = state().entities.find((entity) => entity.id === worker.id);
+  assert.ok(loaded && isWorker(loaded));
+  assert.equal(loaded.worker.cargo.amount, 10);
+  assert.equal(state().nationResourceStocks[player]?.wood, 0);
+  assert.equal(state().nationResourceStocks[opponent]?.wood, 0);
+
+  const ownWarehouse = createBuilding(-12, -8, warehouseType);
+  ownWarehouse.factionId = player;
+  enqueue({ type: 'ENTITY_ADDED', entity: ownWarehouse });
+  enqueue(order);
+  step(300);
+  assert.ok((state().nationResourceStocks[player]?.wood ?? 0) >= 10);
+  assert.equal(state().nationResourceStocks[opponent]?.wood, 0);
+});
+
 const queueDelivery = (
   enqueue: ReturnType<typeof setup>['enqueue'],
   factionId: FactionId,
@@ -51,9 +88,10 @@ const queueDelivery = (
 };
 
 test('four registered factions keep separate stocks across frame processing', () => {
-  const { state, enqueue, step, addFaction } = setup();
-  addFaction();
-  addFaction();
+  const { game, state, enqueue, step, addFaction } = setup();
+  // Keep the new base guards on the workers' legacy team to isolate delivery.
+  game.updateFaction(addFaction(), { isEnemy: false });
+  game.updateFaction(addFaction(), { isEnemy: false });
   const ids = state().factions.map(({ id }) => id);
   assert.equal(ids.length, 4);
   for (const id of ids) {
