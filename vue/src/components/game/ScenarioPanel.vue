@@ -79,6 +79,7 @@
             type="button"
             aria-label="Удалить фракцию"
             title="Удалить фракцию"
+            :disabled="game.gameStatus.value !== 'ready'"
             @click="game.removeFaction(faction.id)"
           >
             ×
@@ -86,7 +87,12 @@
         </div>
       </div>
 
-      <button class="add-faction" type="button" @click="game.addFaction">
+      <button
+        class="add-faction"
+        type="button"
+        :disabled="game.gameStatus.value !== 'ready'"
+        @click="game.addFaction"
+      >
         + Добавить фракцию
       </button>
     </section>

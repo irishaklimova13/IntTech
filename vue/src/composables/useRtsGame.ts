@@ -980,7 +980,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   ];
 
   const addFaction = () => {
-    if (isEditing.value) return;
+    if (isEditing.value || gameStatus.value !== 'ready') return;
     const faction = createAdditionalFaction(gameState.value.nextFactionId);
     const base = findFactionBase(faction, plannedEntities());
     if (!base) {
@@ -1005,7 +1005,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const removeFaction = (id: FactionId) => {
-    if (isEditing.value) return;
+    if (isEditing.value || gameStatus.value !== 'ready') return;
     if (id === playerFactionId.value) return;
     if (!factions.value.some((faction) => faction.id === id)) return;
     const hasEntities = entities.value.some((entity) => entity.factionId === id);
