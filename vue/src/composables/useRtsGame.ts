@@ -4,8 +4,10 @@ import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
 import {
   allowedWeaponsForBuilding,
   canBuildingSpawn,
+  canReachBuilding,
   canSpawnCombatFromBuilding,
   canSpawnWorkerFromBuilding,
+  combatDistance,
   findSpawnPosition,
   isEnemy,
   isFriendly,
@@ -729,6 +731,64 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
+  // Wall to wall distance: a camp is measured by its footprint and not by its
+  // centre, so a fighter standing next to a granary does not walk past it towards a
+  // hut in the open field.
+  const byDistance = (unit: Unit) => (first: Entity, second: Entity) =>
+    combatDistance(unit, first) - combatDistance(unit, second);
+
+  const closestTo = (unit: Unit, candidates: Entity[]): Entity | undefined => candidates
+    .slice()
+    .sort(byDistance(unit))[0];
+
+  // Walking a road to a camp is the priciest question the scenario AI asks and it
+  // asks it every 0.8 seconds, so the answer is remembered until the fighter or the
+  // camp next to him moves.
+  const SIEGE_MEMORY = 4;
+  const SIEGE_CACHE_LIMIT = 400;
+  const siegeChecks = new Map<string, { spot: string; until: number; ok: boolean }>();
+
+  /**
+   * The nearest camp the fighter can really attack. Camps he cannot walk up to are
+   * stepped over instead of being stared at: an army watching a camp across the
+   * river leaves the scenario running forever.
+   */
+  const nearestReachableCamp = (
+    unit: Unit,
+    camps: Building[],
+    alive: Entity[],
+  ): Building | undefined => {
+    if (siegeChecks.size > SIEGE_CACHE_LIMIT) {
+      siegeChecks.clear();
+    }
+
+    for (const camp of camps.slice().sort(byDistance(unit))) {
+      const key = `${unit.id}:${camp.id}`;
+      const spot = `${unit.x.toFixed(1)},${unit.y.toFixed(1)}@${camp.x},${camp.y}`;
+      const known = siegeChecks.get(key);
+
+      if (known && known.spot === spot && known.until > scenarioTime.value) {
+        if (known.ok) {
+          return camp;
+        }
+        continue;
+      }
+
+      const ok = canReachBuilding(unit, camp, alive);
+      siegeChecks.set(key, {
+        spot,
+        until: scenarioTime.value + SIEGE_MEMORY,
+        ok,
+      });
+
+      if (ok) {
+        return camp;
+      }
+    }
+
+    return undefined;
+  };
+
   const assignAiScenarioTargets = () => {
     const currentDiplomacy = diplomacy();
     const aliveEntities = entities.value.filter(
@@ -760,13 +820,15 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         }
       }
 
-      const rivalUnit = aliveUnits
-        .filter((other) => other.id !== unit.id && isEnemy(unit, other, currentDiplomacy))
-        .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b, unit))[0];
+      const rivalUnit = closestTo(unit, aliveUnits.filter(
+        (other) => other.id !== unit.id && isEnemy(unit, other, currentDiplomacy),
+      ));
 
-      const rivalTarget: Entity | undefined = rivalUnit ?? aliveBuildings
-        .filter((building) => isEnemy(unit, building, currentDiplomacy))
-        .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b, unit))[0];
+      // Roads to camps are walked only once there is nobody left to fight: a hundred
+      // fighters cannot test every wall on the map every 0.8 seconds.
+      const rivalTarget = rivalUnit ?? nearestReachableCamp(unit, aliveBuildings.filter(
+        (building) => isEnemy(unit, building, currentDiplomacy),
+      ), aliveEntities);
 
       if (rivalTarget) {
         enqueue({
