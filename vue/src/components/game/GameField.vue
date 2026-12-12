@@ -2,7 +2,7 @@
   <div
     ref="viewportRef"
     class="viewport"
-    :class="{ 'sim-paused': game.gameStatus.value === 'paused' }"
+    :class="{ 'sim-paused': game.gameStatus.value === 'paused' || game.isEditing.value }"
     @mousedown="onMouseDown"
     @mousemove="onMouseMove"
     @mouseup="onMouseUp"
@@ -14,11 +14,11 @@
 
     <div class="world" :style="worldStyle">
       <div
-        v-for="tile in mapTiles"
+        v-for="tile in terrainViews"
         :key="`tile-${tile.x}-${tile.y}`"
         class="terrain-tile"
         :class="`terrain-${tile.terrain}`"
-        :style="terrainTileStyle(tile.x, tile.y)"
+        :style="terrainTileStyle(tile.x, tile.y, tile.color)"
       ></div>
 
       <div
@@ -269,12 +269,21 @@ const gridStyle = computed(() => {
 
 const worldStyle = computed(() => ({ transform: `scale(${zoom.value})` }));
 
-const terrainTileStyle = (x: number, y: number): CSSProperties => {
+const terrainViews = computed(() => mapTiles.value.map(tile => ({
+  ...tile,
+  color: tileColor(tile.x, tile.y),
+})));
+
+const terrainTileStyle = (
+  x: number,
+  y: number,
+  color: string | undefined,
+): CSSProperties => {
   const iso = worldToIso(x, y);
   return {
     left: `${iso.x - cameraX.value + viewportW.value / 2}px`,
     top: `${iso.y - cameraY.value + viewportH.value / 2}px`,
-    backgroundColor: tileColor(x, y),
+    backgroundColor: color,
   };
 };
 
@@ -304,8 +313,9 @@ const resourceViews = computed(() => props.game.resourceSources.value
     ...screenPosition(resource.x, resource.y),
   })));
 
-const decoration = landscapeDecor();
-const decorViews = computed(() => decoration.map((item) => ({
+const decoration = computed(() =>
+  mapTiles.value.length > 0 ? landscapeDecor() : []);
+const decorViews = computed(() => decoration.value.map((item) => ({
   ...item,
   ...screenPosition(item.x, item.y),
 })));
@@ -473,7 +483,9 @@ const onMouseDown = (event: MouseEvent) => {
   pressedButton = event.button;
   selectionStart.value = point;
   selectionEnd.value = point;
-  if (event.button === 0 && !props.selectedBuildingType) {
+  if (event.button === 0 && props.game.isEditing.value) {
+    paintAt(point);
+  } else if (event.button === 0 && !props.selectedBuildingType) {
     isSelecting.value = true;
   } else if (event.button === 1) {
     props.game.beginPan(point.x, point.y);
@@ -481,8 +493,17 @@ const onMouseDown = (event: MouseEvent) => {
   }
 };
 
+const paintAt = (point: { x: number; y: number }) => {
+  const world = props.game.screenToWorld(point.x, point.y);
+  props.game.paintTerrain(Math.round(world.x), Math.round(world.y));
+};
+
 const onMouseMove = (event: MouseEvent) => {
   const point = localCoordinates(event);
+  if (props.game.isEditing.value && props.game.editorTool.value === 'terrain' &&
+    pressedButton === 0 && (event.buttons & 1)) {
+    paintAt(point);
+  }
   if (props.selectedBuildingType) {
     const world = props.game.screenToWorld(point.x, point.y);
     previewTile.value = { x: Math.round(world.x), y: Math.round(world.y) };
@@ -517,6 +538,8 @@ const onMouseUp = (event: MouseEvent) => {
   const point = localCoordinates(event);
   if (event.button === 1) {
     props.game.endPan();
+  } else if (props.game.isEditing.value) {
+    isSelecting.value = false;
   } else if (event.button === 0 && props.selectedBuildingType) {
     buildAt(point);
   } else if (event.button === 0) {
@@ -533,6 +556,7 @@ const onMouseLeave = (event: MouseEvent) => {
   if (pressedButton === 1) onMouseUp(event);
   isSelecting.value = false;
   previewTile.value = null;
+  pressedButton = -1;
 };
 
 const onWheel = (event: WheelEvent) => {

@@ -6,7 +6,6 @@ import {
   canTraverseTerrain,
   findNearestTerrainTile,
   isInsideMap,
-  MAP_RADIUS,
 } from '../map/terrain';
 
 import {
@@ -278,9 +277,7 @@ const isBuildingPositionFree = (
   // Keep the entire footprint inside the playable map.
   if (
     !isInsideMap(x, y) ||
-    !isInsideMap(x + size - 1, y + size - 1) ||
-    x < -MAP_RADIUS ||
-    y < -MAP_RADIUS
+    !isInsideMap(x + size - 1, y + size - 1)
   ) {
     return false;
   }

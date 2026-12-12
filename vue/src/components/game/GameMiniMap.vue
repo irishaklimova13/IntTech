@@ -1,12 +1,18 @@
 <template>
   <svg
     class="mini-map"
-    viewBox="-13 -13 26 26"
+    :viewBox="mapViewBox"
     role="img"
     aria-label="Мини-карта"
     @click="centerCamera"
   >
-    <rect x="-13" y="-13" width="26" height="26" class="map-background" />
+    <rect
+      :x="mapBounds.minX - 1"
+      :y="mapBounds.minY - 1"
+      :width="mapBounds.maxX - mapBounds.minX + 2"
+      :height="mapBounds.maxY - mapBounds.minY + 2"
+      class="map-background"
+    />
     <rect
       v-for="tile in mapTiles"
       :key="`${tile.x}:${tile.y}`"
@@ -49,10 +55,39 @@ const emit = defineEmits<{
   center: [x: number, y: number];
 }>();
 
+const mapBounds = computed(() => {
+  const first = props.mapTiles[0];
+  if (!first) {
+    return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  }
+
+  const bounds = {
+    minX: first.x,
+    maxX: first.x,
+    minY: first.y,
+    maxY: first.y,
+  };
+
+  for (const tile of props.mapTiles) {
+    bounds.minX = Math.min(bounds.minX, tile.x);
+    bounds.maxX = Math.max(bounds.maxX, tile.x);
+    bounds.minY = Math.min(bounds.minY, tile.y);
+    bounds.maxY = Math.max(bounds.maxY, tile.y);
+  }
+
+  return bounds;
+});
+
+const mapViewBox = computed(() => {
+  const { minX, maxX, minY, maxY } = mapBounds.value;
+  return `${minX - 1} ${minY - 1} ${maxX - minX + 2} ${maxY - minY + 2}`;
+});
+
 const visibleEntities = computed(() => props.entities.filter((entity) =>
   entity.kind !== 'unit' || !entity.transportId));
 
 const centerCamera = (event: MouseEvent) => {
+  if (!props.mapTiles.length) return;
   const target = event.currentTarget as SVGSVGElement;
   const point = target.createSVGPoint();
   point.x = event.clientX;
@@ -60,7 +95,10 @@ const centerCamera = (event: MouseEvent) => {
   const matrix = target.getScreenCTM()?.inverse();
   if (!matrix) return;
   const mapPoint = point.matrixTransform(matrix);
-  emit('center', mapPoint.x, mapPoint.y);
+  const { minX, maxX, minY, maxY } = mapBounds.value;
+  const x = Math.max(minX, Math.min(maxX, mapPoint.x));
+  const y = Math.max(minY, Math.min(maxY, mapPoint.y));
+  emit('center', x, y);
 };
 </script>
 
