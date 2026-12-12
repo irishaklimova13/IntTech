@@ -714,10 +714,10 @@ const applyEvents = (
           break;
         }
         const validTerrain = entity.kind !== 'building' ||
-          Array.from({ length: entity.sizeTiles }, (_, dx) =>
-            Array.from({ length: entity.sizeTiles }, (_, dy) =>
+          Array.from({ length: entity.sizeTiles }, (_, dx) => dx).every(dx =>
+            Array.from({ length: entity.sizeTiles }, (_, dy) => dy).every(dy =>
               isInsideMap(entity.x + dx, entity.y + dy) &&
-              canTraverseTerrain(entity.x + dx, entity.y + dy, 'land'))).flat().every(Boolean);
+              canTraverseTerrain(entity.x + dx, entity.y + dy, 'land')));
         if (!validTerrain || !canAddEntity(entity, entities)) {
           resources?.report?.('Нельзя разместить объект в этом месте.');
           break;

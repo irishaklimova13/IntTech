@@ -49,7 +49,9 @@
                   {{ game.selectedBuilding.value.spawnType === 'water' ? '⛵' : '⚔' }}
                 </span>
                 <span class="cmd-label">{{ spawnButtonLabel }}</span>
-                <small>{{ formatCost(UNIT_COSTS[game.selectedBuilding.value.spawnType === 'water' ? 'harpoon' : game.spawnWeapon.value]) }}</small>
+                <small>{{ formatCost(UNIT_COSTS[
+                  game.selectedBuilding.value.spawnType === 'water' ? 'harpoon' : game.spawnWeapon.value
+                ]) }}</small>
               </button>
             </div>
 

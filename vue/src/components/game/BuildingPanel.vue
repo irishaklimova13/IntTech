@@ -22,7 +22,9 @@
         @click="emit('select', type)"
       >
         <span>{{ type.name }}</span>
-        <small>{{ type.sizeTiles }}×{{ type.sizeTiles }} · {{ formatCost(BUILDING_COSTS[type.id] ?? {}) }}</small>
+        <small>
+          {{ type.sizeTiles }}×{{ type.sizeTiles }} · {{ formatCost(BUILDING_COSTS[type.id] ?? {}) }}
+        </small>
       </button>
     </div>
   </div>
