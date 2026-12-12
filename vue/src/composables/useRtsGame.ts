@@ -979,7 +979,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       spawnMessage.value = 'Рядом со зданием нет свободного места.';
       return false;
     }
-    const missing = missingCost(nationResourceStocks.value[building.factionId!], UNIT_COSTS.worker);
+    const missing = missingCost(
+      nationResourceStocks.value[building.factionId!],
+      UNIT_COSTS.worker,
+    );
     if (missing) {
       spawnMessage.value = `Недостаточно ресурсов: ${missing}`;
       return false;
@@ -1058,7 +1061,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       factionPlacementMessage.value = `Недостаточно ресурсов: ${missing}`;
       return false;
     }
-    enqueue({ type: 'ENTITY_ADDED', entity: unit, placement: 'factionUnit', purchase: true });
+    enqueue({
+      type: 'ENTITY_ADDED',
+      entity: unit,
+      placement: 'factionUnit',
+      purchase: true,
+    });
     factionPlacementMessage.value = '';
     return true;
   };
