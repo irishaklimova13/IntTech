@@ -17,16 +17,17 @@ test('charges successful purchases but not invalid placements', () => {
   enqueue({ type: 'ENTITY_ADDED', entity: house, purchase: true });
   step();
   const stock = state().nationResourceStocks[house.factionId]!;
-  assert.equal(stock.wood, STARTING_RESOURCES.wood - BUILDING_COSTS.house!.wood!);
+  const woodAfterBuilding = STARTING_RESOURCES.wood - BUILDING_COSTS.house!.wood!;
+  assert.equal(stock.wood, woodAfterBuilding);
   const overlap = createBuilding(-10, -10, type);
   overlap.factionId = house.factionId;
   enqueue({ type: 'ENTITY_ADDED', entity: overlap, purchase: true });
   step();
-  assert.equal(stock.wood, STARTING_RESOURCES.wood - BUILDING_COSTS.house!.wood!);
+  assert.equal(stock.wood, woodAfterBuilding);
   assert.match(state().economyMessage, /Нельзя разместить/);
   enqueue({ type: 'SPAWN_REQUESTED', buildingId: house.id, role: 'worker' });
   step();
-  assert.equal(stock.wood, STARTING_RESOURCES.wood - BUILDING_COSTS.house!.wood! - UNIT_COSTS.worker.wood!);
+  assert.equal(stock.wood, woodAfterBuilding - UNIT_COSTS.worker.wood!);
   assert.equal(stock.gold, STARTING_RESOURCES.gold - UNIT_COSTS.worker.gold!);
 });
 

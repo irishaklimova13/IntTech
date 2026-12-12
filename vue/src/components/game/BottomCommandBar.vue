@@ -49,9 +49,7 @@
                   {{ game.selectedBuilding.value.spawnType === 'water' ? '⛵' : '⚔' }}
                 </span>
                 <span class="cmd-label">{{ spawnButtonLabel }}</span>
-                <small>{{ formatCost(UNIT_COSTS[
-                  game.selectedBuilding.value.spawnType === 'water' ? 'harpoon' : game.spawnWeapon.value
-                ]) }}</small>
+                <small>{{ spawnCost }}</small>
               </button>
             </div>
 
@@ -218,6 +216,13 @@ const spawnButtonLabel = computed(() =>
     : 'Нанять',
 );
 
+const spawnCost = computed(() => {
+  const weapon = props.game.selectedBuilding.value?.spawnType === 'water'
+    ? 'harpoon'
+    : props.game.spawnWeapon.value;
+  return formatCost(UNIT_COSTS[weapon]);
+});
+
 const formationLabel = computed(() =>
   props.game.looseFormation.value ? 'Рассыпной' : 'Обычный',
 );
@@ -227,9 +232,6 @@ const feedbackLine = computed(() => {
   if (props.game.economyMessage.value) return props.game.economyMessage.value;
   if (props.selectedBuildingType) {
     return `Строительство: ${props.selectedBuildingType.name} — ЛКМ поставить · ПКМ/Esc отмена`;
-  }
-  if (props.game.spawnMessage.value) {
-    return props.game.spawnMessage.value;
   }
   if (props.game.healMessage.value) {
     return props.game.healMessage.value;
