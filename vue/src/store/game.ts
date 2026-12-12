@@ -1,7 +1,13 @@
 import type { Module } from 'vuex';
 
 import type { WeaponType } from '../game/combat/weapons';
-import type { Entity, UnitRole, TerrainType, ResourceType } from '../game/entities/entities';
+import {
+  restoreEntityCharacteristics,
+  type Entity,
+  type UnitRole,
+  type TerrainType,
+  type ResourceType,
+} from '../game/entities/entities';
 
 import { advanceFrame } from '../game/core/frame';
 
@@ -42,7 +48,6 @@ import {
 
 import { canAddEntity } from '../game/movement/collision';
 import { buildingOccupiesTile } from '../game/entities/buildings';
-import { restoreEntityCharacteristics } from '../game/entities/entities';
 
 const occupies = (entity: Entity, x: number, y: number): boolean =>
   entity.kind === 'building' ? buildingOccupiesTile(entity, x, y)
@@ -253,9 +258,6 @@ const game: Module<GameState, Record<string, unknown>> = {
     entities: (state) => state.entities,
 
     resourceSources: (state) => state.resourceSources,
-
-    nationResourceStocks: (state) =>
-      state.nationResourceStocks,
 
     pendingEvents: (state) => state.events,
 

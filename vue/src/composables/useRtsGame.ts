@@ -619,8 +619,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const hit = getEntityAt(sx, sy);
     const resource = getResourceAt(sx, sy);
     if (!hit && resource && !aggressive) {
-      const workers = entities.value.filter(unit =>
-        isWorker(unit) && unit.isSelected && !unit.transportId && unit.health > 0);
+      const workers = selectedUnits.value.filter(unit =>
+        isWorker(unit) && !unit.transportId && unit.health > 0);
       if (workers.length) {
         workers.forEach(unit => enqueue({
           type: 'GATHER_REQUESTED',
@@ -663,15 +663,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       }
     }
     const target = screenToWorld(sx, sy);
-    const selectedUnits = entities.value.filter((entity): entity is Unit =>
-      entity.kind === 'unit' &&
-      !entity.transportId &&
-      entity.isSelected);
+    const movingUnits = selectedUnits.value.filter(unit => !unit.transportId);
     const selectedBuildings = entities.value.filter((entity): entity is Building =>
       entity.kind === 'building' &&
       entity.isSelected);
-    const unitDestinations = findGroupDestinations(target, selectedUnits);
-    selectedUnits.forEach((unit, index) => {
+    const unitDestinations = findGroupDestinations(target, movingUnits);
+    movingUnits.forEach((unit, index) => {
       const destination = unitDestinations[index];
       if (!destination) return;
       enqueue({
@@ -905,71 +902,60 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     initialized = false;
   };
 
-  const spawnUnit = (): boolean => {
+  const spawnCharacter = (role: 'combat' | 'worker'): boolean => {
     if (ordersBlocked()) {
       spawnMessage.value = 'Пауза: набор недоступен.';
       return false;
     }
     const building = selectedBuilding.value;
+    const worker = role === 'worker';
     if (!building || building.hp <= 0) {
-      spawnMessage.value = 'Выберите здание для создания персонажа.';
+      spawnMessage.value = worker
+        ? 'Выберите здание для создания рабочего.'
+        : 'Выберите здание для создания персонажа.';
       return false;
     }
     if (!isOwnBuilding(building)) {
-      spawnMessage.value = 'Нельзя создавать персонажей в чужом здании.';
+      spawnMessage.value = worker
+        ? 'Нельзя создавать рабочих в чужом здании.'
+        : 'Нельзя создавать персонажей в чужом здании.';
       return false;
     }
     const weapon = building.spawnType === 'water' ? 'harpoon' : spawnWeapon.value;
-    if (!canBuildingSpawn(building, 'combat', weapon)) {
-      spawnMessage.value = building.typeId === 'warehouse'
-        ? 'Склад может нанимать только рабочих.'
-        : 'Выбранное здание не может создать этого персонажа.';
+    if (!canBuildingSpawn(building, role, worker ? undefined : weapon)) {
+      if (worker) {
+        spawnMessage.value = building.spawnType === 'water'
+          ? 'Причал спускает только лодки.'
+          : 'Выбранное здание не может нанимать рабочих.';
+      } else {
+        spawnMessage.value = building.typeId === 'warehouse'
+          ? 'Склад может нанимать только рабочих.'
+          : 'Выбранное здание не может создать этого персонажа.';
+      }
       return false;
     }
     if (selectedProducerCount.value >= PRODUCER_LIMIT) {
       spawnMessage.value = 'Лимит: 20 живых юнитов.';
       return false;
     }
-    if (!findSpawnPosition(plannedEntities(), building, building.spawnType ?? 'land')) {
+    const terrain = worker ? 'land' : building.spawnType ?? 'land';
+    if (!findSpawnPosition(plannedEntities(), building, terrain)) {
       spawnMessage.value = 'Рядом со зданием нет свободного места.';
       return false;
     }
     spawnMessage.value = '';
-    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon });
+    enqueue(worker
+      ? { type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' }
+      : { type: 'SPAWN_REQUESTED', buildingId: building.id, weapon });
     return true;
   };
 
+  const spawnUnit = (): boolean => {
+    return spawnCharacter('combat');
+  };
+
   const spawnWorker = (): boolean => {
-    if (ordersBlocked()) {
-      spawnMessage.value = 'Пауза: набор недоступен.';
-      return false;
-    }
-    const building = selectedBuilding.value;
-    if (!building || building.hp <= 0) {
-      spawnMessage.value = 'Выберите здание для создания рабочего.';
-      return false;
-    }
-    if (!isOwnBuilding(building)) {
-      spawnMessage.value = 'Нельзя создавать рабочих в чужом здании.';
-      return false;
-    }
-    if (!canBuildingSpawn(building, 'worker')) {
-      spawnMessage.value = building.spawnType === 'water'
-        ? 'Причал спускает только лодки.'
-        : 'Выбранное здание не может нанимать рабочих.';
-      return false;
-    }
-    if (selectedProducerCount.value >= PRODUCER_LIMIT) {
-      spawnMessage.value = 'Лимит: 20 живых юнитов.';
-      return false;
-    }
-    if (!findSpawnPosition(plannedEntities(), building, 'land')) {
-      spawnMessage.value = 'Рядом со зданием нет свободного места.';
-      return false;
-    }
-    spawnMessage.value = '';
-    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' });
-    return true;
+    return spawnCharacter('worker');
   };
 
   const plannedEntities = (): Entity[] => [
