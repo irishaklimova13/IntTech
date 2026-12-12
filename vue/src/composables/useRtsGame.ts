@@ -202,9 +202,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     !isEditing.value && gameStatus.value === 'ready');
   const canConfigureRelations = computed(() =>
     gameStatus.value === 'ready');
-  // Gameplay orders are accepted only while a scene is actually simulated: the
-  // editor scene ('ready') and a running scenario. A pause must not buffer a
-  // burst of orders that would fire all at once on resume.
   const canCommand = computed(() => !isEditing.value &&
     (gameStatus.value === 'ready' || gameStatus.value === 'running'));
   const ordersBlocked = () => !canCommand.value;
@@ -532,12 +529,16 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       spawnMessage.value = 'Нельзя построить здание в этом месте.';
       return null;
     }
-    const missing = missingCost(nationResourceStocks.value[playerFactionId.value], BUILDING_COSTS[type.id] ?? {});
-    if (missing) { spawnMessage.value = `Недостаточно ресурсов: ${missing}`; return null; }
+    const missing = missingCost(
+      nationResourceStocks.value[playerFactionId.value],
+      BUILDING_COSTS[type.id] ?? {},
+    );
+    if (missing) {
+      spawnMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return null;
+    }
     spawnMessage.value = '';
     const building = createBuilding(anchorX, anchorY, type);
-    // A building the player raised belongs to the player: without a faction it
-    // would count as its own group and the scenario could never be decided.
     const owner = factions.value.find(
       (faction) => faction.id === playerFactionId.value,
     );
@@ -572,7 +573,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     } else {
       addCandidate({ x: Math.round(searchCenter.x), y: Math.round(searchCenter.y) });
     }
-    // Spiral candidates cover the map while keeping nearby destinations first.
     for (let step = 1; step <= 600; step++) {
       const angle = step * 2.39996;
       const radius = 0.8 * Math.sqrt(step);
@@ -607,8 +607,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         const overlapsReservedDestination = reservedDestinations.some((destination) =>
           distanceBetween(destination, candidate) < spacing);
         if (overlapsReservedDestination) continue;
-        // A free tile is not enough: each unit must be able to reach its own
-        // destination.
         const path = findPath(unit.x, unit.y, candidate.x, candidate.y,
           (x, y) => isTileBlockedForUnit(unit, x, y));
         if (path.length === 0) continue;
@@ -709,9 +707,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       ? entity.factionId === playerFactionId.value
       : entity.groupId === PLAYER_GROUP;
 
-  // Living fighters AND standing buildings keep a faction in the game.
-  // Multiple independent factions use pairwise diplomacy to decide whether
-  // any rivals of the player still remain on the map.
   const evaluateOutcome = () => {
     const active = entities.value.filter((entity) => entity.hp > 0);
     const currentDiplomacy = diplomacy();
@@ -814,7 +809,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       gameMessage.value = 'Игра приостановлена: приказы не принимаются. Пробел — продолжить.';
     } else if (gameStatus.value === 'paused') {
       gameStatus.value = 'running';
-      // Hint text shown while orders were blocked must not outlive the pause.
       spawnMessage.value = '';
       healMessage.value = '';
       gameMessage.value = 'Игра продолжается.';
@@ -942,7 +936,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       return false;
     }
     const missing = missingCost(nationResourceStocks.value[building.factionId!], UNIT_COSTS[weapon]);
-    if (missing) { spawnMessage.value = `Недостаточно ресурсов: ${missing}`; return false; }
+    if (missing) {
+      spawnMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return false;
+    }
     spawnMessage.value = '';
     enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon });
     return true;
@@ -977,7 +974,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       return false;
     }
     const missing = missingCost(nationResourceStocks.value[building.factionId!], UNIT_COSTS.worker);
-    if (missing) { spawnMessage.value = `Недостаточно ресурсов: ${missing}`; return false; }
+    if (missing) {
+      spawnMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return false;
+    }
     spawnMessage.value = '';
     enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' });
     return true;
@@ -1021,7 +1021,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (!factions.value.some((faction) => faction.id === id)) return;
     const hasEntities = entities.value.some((entity) => entity.factionId === id);
     store.commit('game/REMOVE_FACTION', id);
-    // Flush removals immediately in the editor and defer them while frozen.
     if (hasEntities && canCommand.value) void processFrame(0);
   };
 
@@ -1045,8 +1044,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       factionPlacementMessage.value = 'Рядом нет свободного места для бойца.';
       return false;
     }
-    const missing = missingCost(nationResourceStocks.value[factionId], UNIT_COSTS[unit.weapon ?? 'spear']);
-    if (missing) { factionPlacementMessage.value = `Недостаточно ресурсов: ${missing}`; return false; }
+    const missing = missingCost(
+      nationResourceStocks.value[factionId],
+      UNIT_COSTS[unit.weapon ?? 'spear'],
+    );
+    if (missing) {
+      factionPlacementMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return false;
+    }
     enqueue({ type: 'ENTITY_ADDED', entity: unit, placement: 'factionUnit', purchase: true });
     factionPlacementMessage.value = '';
     return true;
@@ -1061,11 +1066,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       }
       isEditing.value = false;
     }
-    // Preserve the editor scene when starting/restarting a scenario.
-    // If a faction has no surviving units, restore its starting squad near its
-    // base.
-    // The loop freezes the queue once the outcome is known, so orders clicked on
-    // the victory screen would otherwise hit the fresh scenario all at once.
     if (gameStatus.value === 'won' || gameStatus.value === 'lost') {
       store.dispatch('game/discardEvents');
       factions.value.forEach(faction => {

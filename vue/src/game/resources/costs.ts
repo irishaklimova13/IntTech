@@ -17,11 +17,14 @@ export const UNIT_COSTS: Record<WeaponType | 'worker', ResourceCost> = {
 export const formatCost = (cost: ResourceCost): string =>
   (Object.keys(cost) as ResourceType[])
     .map(type => `${RESOURCE_NAMES[type]}: ${cost[type]}`).join(', ');
-export const missingCost = (stock: ResourceStock | undefined, cost: ResourceCost): string =>
-  (Object.keys(cost) as ResourceType[])
-    .filter(type => (stock?.[type] ?? 0) < (cost[type] ?? 0))
-    .map(type => `${RESOURCE_NAMES[type]} (не хватает ${(cost[type] ?? 0) - (stock?.[type] ?? 0)})`)
-    .join(', ');
+export const missingCost = (stock: ResourceStock | undefined, cost: ResourceCost): string => {
+  const missing: string[] = [];
+  for (const type of Object.keys(cost) as ResourceType[]) {
+    const shortage = (cost[type] ?? 0) - (stock?.[type] ?? 0);
+    if (shortage > 0) missing.push(`${RESOURCE_NAMES[type]} (не хватает ${shortage})`);
+  }
+  return missing.join(', ');
+};
 export const spendCost = (stock: ResourceStock, cost: ResourceCost): void => {
   for (const type of Object.keys(cost) as ResourceType[]) stock[type] -= cost[type] ?? 0;
 };
