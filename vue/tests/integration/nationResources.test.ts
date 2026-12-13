@@ -138,9 +138,16 @@ test('a player warehouse and its recruit use the configured player faction ID', 
   const { store, game, state, step, addFaction } = setup();
   const playerFactionId = addFaction();
   step();
-  store.replaceState({ game: { ...state(), playerFactionId, nationResourceStocks: {
-    ...state().nationResourceStocks, [playerFactionId]: { ...STARTING_RESOURCES },
-  } } });
+  store.replaceState({
+    game: {
+      ...state(),
+      playerFactionId,
+      nationResourceStocks: {
+        ...state().nationResourceStocks,
+        [playerFactionId]: { ...STARTING_RESOURCES },
+      },
+    },
+  });
 
   const warehouse = game.placeBuilding(warehouseType, -9, -9);
   assert.ok(warehouse);
