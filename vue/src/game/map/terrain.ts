@@ -193,3 +193,87 @@ export const findNearestTerrainTile = (
 
   return null;
 };
+
+const NEIGHBOURS = [
+  { dx: 1, dy: 0 },
+  { dx: -1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: 0, dy: -1 },
+];
+
+const tileIndex = (map: MapModel, x: number, y: number): number =>
+  (x - map.bounds.minX) * map.size + (y - map.bounds.minY);
+
+/**
+ * Flood fill of orthogonally joined tiles. Diagonal steps are left out on purpose:
+ * a route may only cut a corner when both side tiles are free, so tiles joined by a
+ * corner alone are unreachable for every movement type, exactly as here.
+ */
+const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
+  const regions = new Int16Array(map.size * map.size).fill(-1);
+  const pending: number[] = [];
+  let region = 0;
+
+  for (const tile of map.tiles) {
+    if (regions[tileIndex(map, tile.x, tile.y)] !== -1 ||
+      !canTraverseTerrain(tile.x, tile.y, type)) {
+      continue;
+    }
+
+    regions[tileIndex(map, tile.x, tile.y)] = region;
+    pending.push(tile.x, tile.y);
+
+    while (pending.length > 0) {
+      const y = pending.pop()!;
+      const x = pending.pop()!;
+
+      for (const { dx, dy } of NEIGHBOURS) {
+        const nextX = x + dx;
+        const nextY = y + dy;
+
+        if (regions[tileIndex(map, nextX, nextY)] !== -1 ||
+          !canTraverseTerrain(nextX, nextY, type)) {
+          continue;
+        }
+
+        regions[tileIndex(map, nextX, nextY)] = region;
+        pending.push(nextX, nextY);
+      }
+    }
+
+    region += 1;
+  }
+
+  return regions;
+};
+
+// Regions only depend on terrain, so they outlive every unit and every order.
+const regionsByMap = new WeakMap<MapModel, Map<TerrainType, Int16Array>>();
+
+/**
+ * Number of the walkable area a tile belongs to, or -1 when the tile cannot be
+ * entered at all. Two tiles with different numbers are separated by terrain, so
+ * no route between them exists however buildings are placed: buildings only ever
+ * block extra tiles.
+ */
+export const terrainRegion = (
+  x: number,
+  y: number,
+  type: TerrainType,
+): number => {
+  const map = activeMap;
+  const byType = regionsByMap.get(map) ?? new Map<TerrainType, Int16Array>();
+  const regions = byType.get(type) ?? buildRegions(map, type);
+
+  byType.set(type, regions);
+  regionsByMap.set(map, byType);
+
+  const tileX = Math.round(x);
+  const tileY = Math.round(y);
+
+  if (!isPointInsideBounds(tileX, tileY, map.bounds)) {
+    return -1;
+  }
+
+  return regions[tileIndex(map, tileX, tileY)] ?? -1;
+};

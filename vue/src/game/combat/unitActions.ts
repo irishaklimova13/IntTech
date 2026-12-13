@@ -1,12 +1,14 @@
 import { distanceFromBuildingFootprint } from '../entities/buildings';
 import {
   isWorker,
+  type Building,
   type Entity,
   type Unit,
 } from '../entities/entities';
 import {
   canTraverseTerrain,
   findNearestTerrainTile,
+  terrainRegion,
 } from '../map/terrain';
 import { findPath, type Point } from '../movement/pathfinding';
 import type { CombatVisualEvent } from './combatVisuals';
@@ -97,6 +99,8 @@ const LEASH_DISTANCE = 5;
 const REPATH_INTERVAL = 0.4;
 const STUCK_TIMEOUT = 2;
 const IGNORE_DURATION = 3;
+const SIEGE_RETRY_DELAY = 12;
+const REACH_PROBES = 6;
 const REST_DURATION = 1.2;
 const DISENGAGE_DURATION = 1.5;
 const MEDICINE_DURATION = 2;
@@ -185,6 +189,191 @@ const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
   return candidates;
 };
 
+/** Tile a fighter may not stand on: wrong terrain or too close to a building. */
+const blocksTile = (
+  entities: Entity[],
+  unit: Pick<Unit, 'movementType'>,
+  x: number,
+  y: number,
+): boolean =>
+  !canTraverseTerrain(x, y, unit.movementType) ||
+  entities.some(
+    (entity) =>
+      entity.kind === 'building' &&
+      distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
+  );
+
+/** Whether a shot from the fighter to the target flies free of every other wall. */
+const shotIsClear = (entities: Entity[], unit: Unit, target: Entity): boolean => {
+  if (!rangedWeapon(unit.weapon)) {
+    return true;
+  }
+
+  const aim = entityCenter(target);
+  const steps = Math.ceil(Math.hypot(aim.x - unit.x, aim.y - unit.y) * 5);
+
+  for (let i = 1; i < steps; i++) {
+    const x = unit.x + ((aim.x - unit.x) * i) / steps;
+    const y = unit.y + ((aim.y - unit.y) * i) / steps;
+    const obstructed = entities.some(
+      (entity) =>
+        entity.kind === 'building' &&
+        entity.id !== target.id &&
+        buildingContains(entity, Math.round(x), Math.round(y)),
+    );
+
+    if (obstructed) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+/** Whether the fighter can hit the target from where he stands. */
+const canStrike = (entities: Entity[], unit: Unit, target: Entity): boolean =>
+  combatDistance(unit, target) <= (unit.attackRange ?? DEFAULT_ATTACK_RANGE) &&
+  shotIsClear(entities, unit, target);
+
+type AttackSlots = ReadonlyMap<string, { targetId: string; point: Point }>;
+
+// A reachability question is about the map, not about the fighters standing around,
+// so the probe neither claims nor respects any attack post.
+const NO_SLOTS: AttackSlots = new Map();
+
+interface ApproachRequest {
+  /** Position this fighter already reserved, reused while it still works. */
+  keep?: Point;
+  /** Free approach tiles must also be free of other fighters and their slots. */
+  avoidCrowds?: boolean;
+  /** Ceiling on routed candidates: the nearest few settle a reachability question. */
+  probes?: number;
+}
+
+/** Whether the fighter may stand on the tile and hit the target from it. */
+const strikeSpotIsFree = (
+  entities: Entity[],
+  unit: Unit,
+  target: Entity,
+  point: Point,
+): boolean =>
+  !blocksTile(entities, unit, point.x, point.y) &&
+  canStrike(entities, { ...unit, ...point }, target);
+
+/** Whether no other fighter stands on the tile or has claimed it as his post. */
+const postIsUnclaimed = (
+  entities: Entity[],
+  slots: AttackSlots,
+  unit: Unit,
+  point: Point,
+): boolean =>
+  !entities.some(
+    (entity) =>
+      entity.kind === 'unit' &&
+      !entity.transportId &&
+      entity.id !== unit.id &&
+      entity.hp > 0 &&
+      Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_CLEARANCE,
+  ) && ![...slots].some(
+    ([id, slot]) =>
+      id !== unit.id &&
+      Math.hypot(slot.point.x - point.x, slot.point.y - point.y) < UNIT_CLEARANCE,
+  );
+
+const spotIsFree = (
+  entities: Entity[],
+  slots: AttackSlots,
+  unit: Unit,
+  target: Entity,
+  point: Point,
+  avoidCrowds: boolean,
+): boolean =>
+  strikeSpotIsFree(entities, unit, target, point) &&
+  (!avoidCrowds || postIsUnclaimed(entities, slots, unit, point));
+
+interface AttackRoute {
+  point: Point;
+  path: Point[];
+}
+
+/**
+ * Nearest tile the fighter can both stand on and strike from, with the road to it,
+ * or nothing when the target cannot be attacked at all. Candidates separated by
+ * terrain from the fighter are dropped before any search, and only the closest
+ * acceptable ones are ever routed.
+ */
+const approachRoute = (
+  entities: Entity[],
+  slots: AttackSlots,
+  unit: Unit,
+  target: Entity,
+  request: ApproachRequest = {},
+): AttackRoute | null => {
+  const region = terrainRegion(unit.x, unit.y, unit.movementType);
+  const candidates = buildApproachCandidates(unit, target)
+    .filter(
+      (point) =>
+        region < 0 ||
+        terrainRegion(point.x, point.y, unit.movementType) === region,
+    )
+    .sort(
+      (first, second) =>
+        Math.hypot(unit.x - first.x, unit.y - first.y) -
+        Math.hypot(unit.x - second.x, unit.y - second.y),
+    );
+
+  const { keep, avoidCrowds = false, probes = candidates.length } = request;
+
+  if (keep && spotIsFree(entities, slots, unit, target, keep, avoidCrowds)) {
+    candidates.unshift(keep);
+  }
+
+  let routed = 0;
+
+  for (const point of candidates) {
+    if (routed >= probes) {
+      break;
+    }
+
+    if (!spotIsFree(entities, slots, unit, target, point, avoidCrowds)) {
+      continue;
+    }
+
+    routed += 1;
+
+    const path = findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
+      if (x === Math.round(point.x) && y === Math.round(point.y)) {
+        return false;
+      }
+      if (x === Math.round(unit.x) && y === Math.round(unit.y)) {
+        return false;
+      }
+      return blocksTile(entities, unit, x, y);
+    });
+
+    if (path.length > 0) {
+      return { point, path };
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Whether a fighter can really attack a building: from where he stands or from a tile
+ * he can walk to. Answered before the target is assigned, so an army never besieges a
+ * camp separated from it by water.
+ */
+export const canReachBuilding = (
+  unit: Unit,
+  building: Building,
+  entities: Entity[],
+): boolean =>
+  canStrike(entities, unit, building) ||
+  approachRoute(entities, NO_SLOTS, unit, building, {
+    probes: REACH_PROBES,
+  }) !== null;
+
 export function createUnitActions(
   initialEntities: Entity[],
   effects: Record<string, UnitEffects>,
@@ -207,13 +396,9 @@ export function createUnitActions(
   let clock = 0;
   let scanIn = 0;
 
-  const hostile = (first: Entity, second: Entity) => {
-    return isEnemy(first, second, diplomacy);
-  };
+  const hostile = (first: Entity, second: Entity) => isEnemy(first, second, diplomacy);
 
-  const friendly = (first: Entity, second: Entity) => {
-    return isFriendly(first, second, diplomacy);
-  };
+  const friendly = (first: Entity, second: Entity) => isFriendly(first, second, diplomacy);
 
   const medicine = (unit: Unit): MedicineState => {
     let state = medicines.get(unit.id);
@@ -230,120 +415,44 @@ export function createUnitActions(
     return state;
   };
 
-  const effect = (id: string): UnitEffects => {
-    return effects[id] ?? (effects[id] = {
-        hit: 0,
-        rest: 0,
-        smoke: 0,
-        strike: 0,
-        ultimate: 0,
-        facingLeft: false,
-        healing: 0,
-        engaged: false,
-      });
-  };
+  const effect = (id: string): UnitEffects =>
+    effects[id] ?? (effects[id] = {
+      hit: 0,
+      rest: 0,
+      smoke: 0,
+      strike: 0,
+      ultimate: 0,
+      facingLeft: false,
+      healing: 0,
+      engaged: false,
+    });
 
-  const isTileBlocked = (unit: Unit, x: number, y: number): boolean => {
-    return !canTraverseTerrain(x, y, unit.movementType) ||
-      entities.some(
-        (entity) =>
-          entity.kind === 'building' &&
-          distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
-      );
-  };
+  const isTileBlocked = (unit: Unit, x: number, y: number): boolean =>
+    blocksTile(entities, unit, x, y);
 
-  const hasClearShot = (unit: Unit, target: Entity): boolean => {
-    if (!rangedWeapon(unit.weapon)) {
-      return true;
-    }
+  const inRange = (unit: Unit, target: Entity): boolean =>
+    canStrike(entities, unit, target);
 
-    const aim = entityCenter(target);
-    const steps = Math.ceil(Math.hypot(aim.x - unit.x, aim.y - unit.y) * 5);
-
-    for (let i = 1; i < steps; i++) {
-      const x = unit.x + ((aim.x - unit.x) * i) / steps;
-      const y = unit.y + ((aim.y - unit.y) * i) / steps;
-      const obstructed = entities.some(
-        (entity) =>
-          entity.kind === 'building' &&
-          entity.id !== target.id &&
-          buildingContains(entity, Math.round(x), Math.round(y)),
-      );
-      if (obstructed) {
-        return false;
-      }
-    }
-
-    return true;
-  };
-
-  const inRange = (unit: Unit, target: Entity): boolean => {
-    return combatDistance(unit, target) <= (unit.attackRange ?? DEFAULT_ATTACK_RANGE) &&
-      hasClearShot(unit, target);
-  };
-
-  const isApproachSlotFree = (unit: Unit, target: Entity, point: Point): boolean => {
-    return canTraverseTerrain(point.x, point.y, unit.movementType) &&
-      !entities.some(
-        (entity) =>
-          entity.kind === 'building' &&
-          distanceFromBuildingFootprint(point.x, point.y, entity) < BUILDING_CLEARANCE,
-      ) &&
-      inRange({ ...unit, ...point }, target) &&
-      !entities.some(
-        (entity) =>
-          entity.kind === 'unit' &&
-          !entity.transportId &&
-          entity.id !== unit.id &&
-          entity.hp > 0 &&
-          Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_CLEARANCE,
-      ) &&
-      ![...slots].some(
-        ([id, slot]) =>
-          id !== unit.id &&
-          Math.hypot(slot.point.x - point.x, slot.point.y - point.y) < UNIT_CLEARANCE,
-      );
-  };
-
-  const approach = (unit: Unit, target: Entity, reserve = false): Point[] => {
-    const candidates = buildApproachCandidates(unit, target).sort(
-      (first, second) =>
-        Math.hypot(unit.x - first.x, unit.y - first.y) -
-        Math.hypot(unit.x - second.x, unit.y - second.y),
-    );
-
-    const previous = slots.get(unit.id);
-    if (previous?.targetId === target.id && isApproachSlotFree(unit, target, previous.point)) {
-      candidates.unshift(previous.point);
-    }
-
-    for (const point of candidates) {
-      if (!isApproachSlotFree(unit, target, point)) {
-        continue;
-      }
-
-      const path = findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
-        if (x === Math.round(point.x) && y === Math.round(point.y)) {
-          return false;
-        }
-        if (x === Math.round(unit.x) && y === Math.round(unit.y)) {
-          return false;
-        }
-        return isTileBlocked(unit, x, y);
-      });
-
-      if (path.length > 0) {
-        if (reserve) {
-          slots.set(unit.id, { targetId: target.id, point });
-        }
-        return path;
-      }
-    }
+  /**
+   * Road to the nearest free attack position, or nothing when the target cannot be
+   * attacked. A reserved position is claimed for as long as it stays usable.
+   */
+  const approach = (unit: Unit, target: Entity, reserve = false): AttackRoute | null => {
+    const kept = slots.get(unit.id);
+    const route = approachRoute(entities, slots, unit, target, {
+      avoidCrowds: true,
+      keep: kept?.targetId === target.id ? kept.point : undefined,
+    });
 
     if (reserve) {
-      slots.delete(unit.id);
+      if (route) {
+        slots.set(unit.id, { targetId: target.id, point: route.point });
+      } else {
+        slots.delete(unit.id);
+      }
     }
-    return [];
+
+    return route;
   };
 
   const finish = (unit: Unit, rest = false, resume = true) => {
@@ -391,7 +500,12 @@ export function createUnitActions(
       hostile(unit, target);
   };
 
-  const begin = (unit: Unit, target: Entity, defensive: boolean): boolean => {
+  const begin = (
+    unit: Unit,
+    target: Entity,
+    defensive: boolean,
+    route?: AttackRoute,
+  ): boolean => {
     if (!canEngage(unit, target)) {
       return false;
     }
@@ -408,15 +522,21 @@ export function createUnitActions(
     medicineState.drinking = 0;
     medicineState.pending = false;
     effect(unit.id).healing = 0;
+    // The order wipes the position held for the previous target.
     finish(unit, false, false);
     orders.set(unit.id, {
       targetId: target.id,
-      repath: 0,
+      repath: route ? REPATH_INTERVAL : 0,
       windup: -1,
       stuck: 0,
       defensive,
       anchor: { x: unit.x, y: unit.y },
     });
+
+    if (route) {
+      unit.path = route.path;
+    }
+
     return true;
   };
 
@@ -530,16 +650,15 @@ export function createUnitActions(
     return true;
   };
 
-  const enemiesNearby = (unit: Unit): boolean => {
-    return entities.some(
-        (entity) =>
-          entity.kind === 'unit' &&
-          !entity.transportId &&
-          entity.hp > 0 &&
-          hostile(unit, entity) &&
-          combatDistance(unit, entity) <= AGGRO_RANGE,
-      );
-  };
+  const enemiesNearby = (unit: Unit): boolean =>
+    entities.some(
+      (entity) =>
+        entity.kind === 'unit' &&
+        !entity.transportId &&
+        entity.hp > 0 &&
+        hostile(unit, entity) &&
+        combatDistance(unit, entity) <= AGGRO_RANGE,
+    );
 
   const heal = (unit: Unit): boolean => {
     const state = medicine(unit);
@@ -687,25 +806,46 @@ export function createUnitActions(
       }
 
       const scanRange = Math.max(AGGRO_RANGE, unit.attackRange);
-      const enemies = entities
-        .filter(
-          (entity): entity is Unit =>
-            entity.kind === 'unit' &&
-            !entity.transportId &&
-            entity.hp > 0 &&
-            hostile(unit, entity) &&
-            combatDistance(unit, entity) <= scanRange &&
-            (unit.stance !== 'hold' || inRange(unit, entity)) &&
-            !ignored.has(`${unit.id}:${entity.id}`),
-        )
-        .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second));
+      // A fighter holding his ground never leaves it, yet an enemy standing within
+      // reach of his weapon is fair game.
+      const holds = unit.stance === 'hold';
+      const targetable = (enemy: Entity): boolean =>
+        (enemy.kind === 'building' || !enemy.transportId) &&
+        enemy.hp > 0 &&
+        combatDistance(unit, enemy) <= scanRange &&
+        hostile(unit, enemy) &&
+        (!holds || inRange(unit, enemy)) &&
+        !ignored.has(`${unit.id}:${enemy.id}`);
+      const byDistance = (first: Entity, second: Entity) =>
+        combatDistance(unit, first) - combatDistance(unit, second);
 
-      for (const enemy of enemies) {
-        if (inRange(unit, enemy) || approach(unit, enemy).length > 0) {
-          begin(unit, enemy, true);
+      const soldiers = entities
+        .filter((enemy): enemy is Unit => enemy.kind === 'unit' && targetable(enemy))
+        .sort(byDistance);
+      // Soldiers are fought first: roads to camps are walked only once nobody is left
+      // to fight, so a hundred fighters never probe every wall on the map.
+      const camps = soldiers.length === 0
+        ? entities
+            .filter((enemy): enemy is Building =>
+              enemy.kind === 'building' && targetable(enemy))
+            .sort(byDistance)
+        : [];
+
+      for (const enemy of [...soldiers, ...camps]) {
+        const withinRange = inRange(unit, enemy);
+        const route = withinRange ? null : approach(unit, enemy);
+
+        if (withinRange || route) {
+          begin(unit, enemy, true, route ?? undefined);
           break;
         }
-        ignored.set(`${unit.id}:${enemy.id}`, clock + IGNORE_DURATION);
+
+        // A wall never walks away, so a road that failed once is not worth walking
+        // again on the next scan, while a soldier may free his way at any moment.
+        ignored.set(
+          `${unit.id}:${enemy.id}`,
+          clock + (enemy.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
+        );
       }
     }
   };
@@ -731,16 +871,19 @@ export function createUnitActions(
         continue;
       }
 
+      // The leash is measured to the centre of the target: a fighter attacking the far
+      // wall of a big building stands next to it although its anchor corner is far away,
+      // so measuring the corner cancels an attack a manually given order allows.
+      const aim = entityCenter(target);
       if (
         order.defensive &&
-        Math.hypot(target.x - order.anchor.x, target.y - order.anchor.y) > LEASH_DISTANCE
+        Math.hypot(aim.x - order.anchor.x, aim.y - order.anchor.y) > LEASH_DISTANCE
       ) {
         ignored.set(`${id}:${target.id}`, clock + IGNORE_DURATION);
         finish(unit);
         continue;
       }
 
-      const aim = entityCenter(target);
       effect(id).facingLeft = (aim.x - unit.x) - (aim.y - unit.y) < 0;
       order.repath -= dt;
 
@@ -752,12 +895,17 @@ export function createUnitActions(
         order.windup = -1;
         effect(id).strike = 0;
         if (order.repath <= 0) {
-          unit.path = approach(unit, target, true);
+          unit.path = approach(unit, target, true)?.path ?? [];
           order.repath = REPATH_INTERVAL;
         }
         order.stuck = unit.path.length > 0 ? 0 : order.stuck + dt;
         if (order.stuck > STUCK_TIMEOUT) {
-          ignored.set(`${id}:${target.id}`, clock + IGNORE_DURATION);
+          // Abandoning one target does not close the others: a wall stays where it is,
+          // so its road is forgotten for much longer than the road to a walking soldier.
+          ignored.set(
+            `${id}:${target.id}`,
+            clock + (target.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
+          );
           finish(unit);
         }
         continue;
@@ -901,20 +1049,16 @@ export function createUnitActions(
     setDiplomacy: (next?: CombatDiplomacy) => {
       diplomacy = next;
     },
-    isBusy: (id: string) => {
-      return (
-        orders.has(id) ||
-        marches.has(id) ||
-        (medicines.get(id)?.drinking ?? 0) > 0
-      );
-    },
+    isBusy: (id: string) =>
+      orders.has(id) ||
+      marches.has(id) ||
+      (medicines.get(id)?.drinking ?? 0) > 0,
     tick,
     effect,
-    isAttacking: (id: string) => {
-      return orders.has(id);
-    },
-    getAttackSlot: (id: string) => {
-      return slots.get(id)?.point;
-    },
+    // Re-issuing an order against the target a fighter is already swinging at is
+    // recognised here, so it does not throw away the prepared blow.
+    isAttacking: (id: string, targetId?: string) =>
+      orders.has(id) && (targetId === undefined || orders.get(id)?.targetId === targetId),
+    getAttackSlot: (id: string) => slots.get(id)?.point,
   };
 }
