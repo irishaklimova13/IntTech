@@ -58,6 +58,7 @@ interface FrameResources {
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
   diplomacy?: CombatDiplomacy;
+  autoCombat?: boolean;
 }
 
 type Combat = ReturnType<typeof createUnitActions>;
@@ -468,9 +469,10 @@ const isRallyPositionOccupied = (
 const isAllowedSpawnBuilding = (
   building: Building,
   resources?: FrameResources,
+  requesterFactionId?: FactionId,
 ): boolean => {
   if (building.factionId === undefined) {
-    return true;
+    return false;
   }
 
   if (
@@ -480,9 +482,10 @@ const isAllowedSpawnBuilding = (
     return false;
   }
 
+  const allowedFactionId = requesterFactionId ?? resources?.playerFactionId;
   return (
-    resources?.playerFactionId === undefined ||
-    building.factionId === resources.playerFactionId
+    allowedFactionId === undefined ||
+    building.factionId === allowedFactionId
   );
 };
 
@@ -547,9 +550,14 @@ const handleSpawnRequest = (
     event.buildingId,
   );
 
-  if (!building || !isAllowedSpawnBuilding(building, resources)) {
+  if (!building || !isAllowedSpawnBuilding(building, resources, event.factionId)) {
     return;
   }
+
+  const report =
+    event.factionId === undefined || event.factionId === resources?.playerFactionId
+      ? resources?.report
+      : undefined;
 
   let cost = UNIT_COSTS.worker;
   if (event.role !== 'worker') {
@@ -563,11 +571,11 @@ const handleSpawnRequest = (
     : resources?.stocks[building.factionId];
   const missing = missingCost(stock, cost);
   if (missing) {
-    resources?.report?.(`Недостаточно ресурсов: ${missing}`);
+    report?.(`Недостаточно ресурсов: ${missing}`);
     return;
   }
   if (!stock) {
-    resources?.report?.('Недостаточно ресурсов: запасы нации не найдены');
+    report?.('Недостаточно ресурсов: запасы нации не найдены');
     return;
   }
   const unit = spawnFromBuilding(
@@ -578,11 +586,11 @@ const handleSpawnRequest = (
   );
 
   if (!unit) {
-    resources?.report?.('Не удалось создать персонажа: нет места или достигнут лимит.');
+    report?.('Не удалось создать персонажа: нет места или достигнут лимит.');
     return;
   }
   spendCost(stock, cost);
-  resources?.report?.('');
+  report?.('');
   if (!combat) return;
 
   combat.effect(building.id).smoke = 1.5;
@@ -650,6 +658,7 @@ const handleAttackOrHealRequest = (
   }
 
   if (event.type === 'ATTACK_REQUESTED') {
+    delete unit.boardingTargetId;
     unit.commandsQueue = [];
     combat.cancel(unit);
   }
@@ -852,6 +861,7 @@ const applyEvents = (
         }
 
         if (unit && combat) {
+          delete unit.boardingTargetId;
           combat.hold(unit);
           unit.commandsQueue = [];
           unit.activeCommand = null;
@@ -1234,7 +1244,7 @@ export const advanceFrame = (
 
   // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
-  combat?.tick(dt);
+  combat?.tick(dt, resources?.autoCombat ?? true);
   if (resources) {
     updateGathering(
       entities,

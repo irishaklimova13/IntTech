@@ -99,6 +99,7 @@ export type GameEventPayload =
       buildingId: string;
       weapon?: WeaponType;
       role?: UnitRole;
+      factionId?: FactionId;
     }
   | {
       type: 'ATTACK_REQUESTED';
@@ -144,6 +145,11 @@ export type GameEventPayload =
     };
 
 export type GameEvent = GameEventPayload & { id: number };
+
+export type FramePayload = number | {
+  deltaSeconds: number;
+  autoCombat?: boolean;
+};
 
 export interface GameState {
   factions: Faction[];
@@ -463,7 +469,14 @@ const game: Module<GameState, Record<string, unknown>> = {
       runtimeFor(state, random);
     },
 
-    PROCESS_FRAME(state, deltaSeconds: number) {
+    PROCESS_FRAME(state, payload: FramePayload) {
+      const deltaSeconds = typeof payload === 'number'
+        ? payload
+        : payload.deltaSeconds;
+      const autoCombat = typeof payload === 'number'
+        ? true
+        : (payload.autoCombat ?? true);
+
       setActiveMap(state.map);
 
       const runtime = runtimeFor(state);
@@ -493,6 +506,7 @@ const game: Module<GameState, Record<string, unknown>> = {
             factions: state.factions,
             factionRelations: state.factionRelations,
           },
+          autoCombat,
         },
       );
 
@@ -527,8 +541,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       commit('ENQUEUE_EVENT', payload);
     },
 
-    processFrame({ commit }, deltaSeconds: number) {
-      commit('PROCESS_FRAME', deltaSeconds);
+    processFrame({ commit }, payload: FramePayload) {
+      commit('PROCESS_FRAME', payload);
     },
 
     clear({ commit }) {
