@@ -23,7 +23,7 @@
       >
         <span>{{ type.name }}</span>
         <small>
-          {{ type.sizeTiles }}×{{ type.sizeTiles }} · {{ formatCost(BUILDING_COSTS[type.id] ?? {}) }}
+          {{ type.sizeTiles }}×{{ type.sizeTiles }} · {{ buildingCosts[type.id] }}
         </small>
       </button>
     </div>
@@ -31,15 +31,20 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { BUILDING_COSTS, formatCost } from '../../game/resources/costs';
 import type { BuildingType } from '../../game/entities/entities';
 
-defineProps<{
+const props = defineProps<{
   buildingTypes: readonly BuildingType[];
   isOpen: boolean;
   selectedType: BuildingType | null;
   ordersBlocked?: boolean;
 }>();
+
+const buildingCosts = computed(() => Object.fromEntries(
+  props.buildingTypes.map(type => [type.id, formatCost(BUILDING_COSTS[type.id] ?? {})]),
+));
 
 const emit = defineEmits<{
   toggle: [];

@@ -6,19 +6,32 @@ import { BUILDING_TYPES } from '../../src/game/entities/buildings';
 import { createBuilding } from '../../src/game/entities/entities';
 import { BUILDING_COSTS, STARTING_RESOURCES, UNIT_COSTS } from '../../src/game/resources/costs';
 
-test('charges successful purchases but not invalid placements', () => {
+const setup = () => {
   const store = createStore({ modules: { game: gameModule } });
   const state = (store.state as { game: GameState }).game;
+  return { store, state };
+};
+
+test('charges successful purchases but not invalid placements', () => {
+  const { store, state } = setup();
   const enqueue = (payload: GameEventPayload) => store.commit('game/ENQUEUE_EVENT', payload);
   const step = () => store.commit('game/PROCESS_FRAME', 0);
-  const type = BUILDING_TYPES.find(item => item.id === 'house')!;
+  const type = BUILDING_TYPES.find(item => item.id === 'house');
+  assert.ok(type);
   const house = createBuilding(-10, -10, type);
   house.factionId = state.playerFactionId;
 
   enqueue({ type: 'ENTITY_ADDED', entity: house, purchase: true });
   step();
-  const stock = state.nationResourceStocks[house.factionId]!;
-  const woodAfterBuilding = STARTING_RESOURCES.wood - BUILDING_COSTS.house!.wood!;
+  const stock = state.nationResourceStocks[house.factionId];
+  assert.ok(stock);
+  const houseWoodCost = BUILDING_COSTS.house?.wood;
+  const workerWoodCost = UNIT_COSTS.worker.wood;
+  const workerGoldCost = UNIT_COSTS.worker.gold;
+  assert.ok(houseWoodCost !== undefined);
+  assert.ok(workerWoodCost !== undefined);
+  assert.ok(workerGoldCost !== undefined);
+  const woodAfterBuilding = STARTING_RESOURCES.wood - houseWoodCost;
   assert.equal(stock.wood, woodAfterBuilding);
 
   const overlap = createBuilding(-10, -10, type);
@@ -30,14 +43,14 @@ test('charges successful purchases but not invalid placements', () => {
 
   enqueue({ type: 'SPAWN_REQUESTED', buildingId: house.id, role: 'worker' });
   step();
-  assert.equal(stock.wood, woodAfterBuilding - UNIT_COSTS.worker.wood!);
-  assert.equal(stock.gold, STARTING_RESOURCES.gold - UNIT_COSTS.worker.gold!);
+  assert.equal(stock.wood, woodAfterBuilding - workerWoodCost);
+  assert.equal(stock.gold, STARTING_RESOURCES.gold - workerGoldCost);
 });
 
 test('queued purchases cannot spend the same resources twice', () => {
-  const store = createStore({ modules: { game: gameModule } });
-  const state = (store.state as { game: GameState }).game;
-  const type = BUILDING_TYPES.find(item => item.id === 'fortress')!;
+  const { store, state } = setup();
+  const type = BUILDING_TYPES.find(item => item.id === 'fortress');
+  assert.ok(type);
 
   for (const x of [-10, -5]) {
     const building = createBuilding(x, -10, type);
@@ -47,17 +60,19 @@ test('queued purchases cannot spend the same resources twice', () => {
   store.commit('game/PROCESS_FRAME', 0);
 
   assert.equal(state.entities.filter(entity => entity.kind === 'building').length, 1);
-  assert.equal(state.nationResourceStocks[state.playerFactionId]!.stone, 0);
+  assert.equal(state.nationResourceStocks[state.playerFactionId]?.stone, 0);
   assert.match(state.economyMessage, /Недостаточно ресурсов/);
 });
 
 test('building on water does not spend resources', () => {
-  const store = createStore({ modules: { game: gameModule } });
-  const state = (store.state as { game: GameState }).game;
-  const type = BUILDING_TYPES.find(item => item.id === 'house')!;
+  const { store, state } = setup();
+  const type = BUILDING_TYPES.find(item => item.id === 'house');
+  assert.ok(type);
   const house = createBuilding(0, 0, type);
   house.factionId = state.playerFactionId;
-  const stockBefore = { ...state.nationResourceStocks[state.playerFactionId]! };
+  const stock = state.nationResourceStocks[state.playerFactionId];
+  assert.ok(stock);
+  const stockBefore = { ...stock };
 
   store.commit('game/ENQUEUE_EVENT', { type: 'ENTITY_ADDED', entity: house, purchase: true });
   store.commit('game/PROCESS_FRAME', 0);
@@ -68,14 +83,16 @@ test('building on water does not spend resources', () => {
 });
 
 test('a failed recruitment does not spend resources', () => {
-  const store = createStore({ modules: { game: gameModule } });
-  const state = (store.state as { game: GameState }).game;
-  const type = BUILDING_TYPES.find(item => item.id === 'warehouse')!;
+  const { store, state } = setup();
+  const type = BUILDING_TYPES.find(item => item.id === 'warehouse');
+  assert.ok(type);
   const warehouse = createBuilding(-10, -10, type);
   warehouse.factionId = state.playerFactionId;
   store.commit('game/ENQUEUE_EVENT', { type: 'ENTITY_ADDED', entity: warehouse });
   store.commit('game/PROCESS_FRAME', 0);
-  const before = { ...state.nationResourceStocks[warehouse.factionId]! };
+  const stock = state.nationResourceStocks[warehouse.factionId];
+  assert.ok(stock);
+  const before = { ...stock };
 
   store.commit('game/ENQUEUE_EVENT', {
     type: 'SPAWN_REQUESTED',
@@ -89,12 +106,13 @@ test('a failed recruitment does not spend resources', () => {
 });
 
 test('insufficient resources prevent recruitment and explain the shortage', () => {
-  const store = createStore({ modules: { game: gameModule } });
-  const state = (store.state as { game: GameState }).game;
-  const type = BUILDING_TYPES.find(item => item.id === 'house')!;
+  const { store, state } = setup();
+  const type = BUILDING_TYPES.find(item => item.id === 'house');
+  assert.ok(type);
   const house = createBuilding(-10, -10, type);
   house.factionId = state.playerFactionId;
-  const stock = state.nationResourceStocks[house.factionId]!;
+  const stock = state.nationResourceStocks[house.factionId];
+  assert.ok(stock);
   stock.gold = 0;
 
   store.commit('game/ENQUEUE_EVENT', { type: 'ENTITY_ADDED', entity: house });

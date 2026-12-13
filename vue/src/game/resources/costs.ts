@@ -4,7 +4,12 @@ import { RESOURCE_NAMES, type ResourceStock } from './resources';
 
 export type ResourceCost = Partial<Record<ResourceType, number>>;
 
-export const STARTING_RESOURCES: ResourceStock = { wood: 200, stone: 100, ore: 100, gold: 100 };
+export const STARTING_RESOURCES: ResourceStock = {
+  wood: 200,
+  stone: 100,
+  ore: 100,
+  gold: 100,
+};
 
 export const BUILDING_COSTS: Record<string, ResourceCost> = {
   house: { wood: 40 },
@@ -28,7 +33,10 @@ export const formatCost = (cost: ResourceCost): string =>
     .map(type => `${RESOURCE_NAMES[type]}: ${cost[type]}`)
     .join(', ');
 
-export const missingCost = (stock: ResourceStock | undefined, cost: ResourceCost): string => {
+export const missingCost = (
+  stock: ResourceStock | undefined,
+  cost: ResourceCost,
+): string => {
   const missing: string[] = [];
   for (const type of Object.keys(cost) as ResourceType[]) {
     const shortage = (cost[type] ?? 0) - (stock?.[type] ?? 0);
@@ -39,7 +47,10 @@ export const missingCost = (stock: ResourceStock | undefined, cost: ResourceCost
   return missing.join(', ');
 };
 
-export const spendCost = (stock: ResourceStock, cost: ResourceCost): void => {
+export const spendCost = (
+  stock: ResourceStock,
+  cost: ResourceCost,
+): void => {
   for (const type of Object.keys(cost) as ResourceType[]) {
     stock[type] -= cost[type] ?? 0;
   }
