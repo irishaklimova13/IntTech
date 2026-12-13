@@ -569,14 +569,11 @@ export function createUnitActions(
   };
 
   const attack = (unit: Unit, target: Entity): boolean => {
-    if (isWorker(unit)) {
+    if (isWorker(unit) || !canEngage(unit, target)) {
       return false;
     }
 
     unit.stance = 'defensive';
-    if (!canEngage(unit, target)) {
-      return false;
-    }
 
     marches.delete(unit.id);
     peaceful.delete(unit.id);
@@ -789,7 +786,7 @@ export function createUnitActions(
     }
   };
 
-  const scanIdleTargets = () => {
+  const scanIdleTargets = (autoCombat = true) => {
     for (const unit of entities) {
       if (
         unit.kind !== 'unit' ||
@@ -800,6 +797,7 @@ export function createUnitActions(
         (medicines.get(unit.id)?.drinking ?? 0) > 0 ||
         peaceful.has(unit.id) ||
         (disengaged.get(unit.id) ?? 0) > 0 ||
+        (!autoCombat && !marches.has(unit.id)) ||
         (unit.path.length > 0 && !marches.has(unit.id))
       ) {
         continue;
@@ -836,7 +834,11 @@ export function createUnitActions(
         const route = withinRange ? null : approach(unit, enemy);
 
         if (withinRange || route) {
-          begin(unit, enemy, true, route ?? undefined);
+          // A march shares its encounter with nearby comrades, just like an attack
+          // given by hand.
+          if (begin(unit, enemy, true, route ?? undefined) && marches.has(unit.id)) {
+            defend(enemy, unit);
+          }
           break;
         }
 
@@ -1006,7 +1008,7 @@ export function createUnitActions(
     }
   };
 
-  const tick = (dt: number) => {
+  const tick = (dt: number, autoCombat = true) => {
     clock += dt;
     scanIn -= dt;
 
@@ -1017,7 +1019,7 @@ export function createUnitActions(
 
     if (scanIn <= 0) {
       scanIn = AGGRO_SCAN_INTERVAL;
-      scanIdleTargets();
+      scanIdleTargets(autoCombat);
     }
 
     const impacts = processAttackOrders(dt);

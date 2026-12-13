@@ -191,9 +191,21 @@ const attackDamageAccessor = {
 };
 
 const defineEntityAliases = <T extends Entity>(entity: T): T => {
+  if (!Number.isFinite(entity.maxHp) && Number.isFinite(entity.maxHealth)) {
+    entity.maxHp = Math.max(0, entity.maxHealth);
+  }
+  if (!Number.isFinite(entity.hp) && Number.isFinite(entity.health)) {
+    entity.hp = Math.max(0, Math.min(entity.maxHp, entity.health));
+  }
   Object.defineProperties(entity, healthAccessors);
 
   if (entity.kind === 'unit') {
+    if (!Number.isFinite(entity.speed) && Number.isFinite(entity.movementSpeed)) {
+      entity.speed = Math.max(0, entity.movementSpeed);
+    }
+    if (!Number.isFinite(entity.strength) && Number.isFinite(entity.attackDamage)) {
+      entity.strength = Math.max(0, entity.attackDamage);
+    }
     Object.defineProperty(entity, 'movementSpeed', movementSpeedAccessor);
     Object.defineProperty(entity, 'attackDamage', attackDamageAccessor);
   }

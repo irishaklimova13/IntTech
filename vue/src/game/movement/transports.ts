@@ -117,6 +117,8 @@ export function updateTransports(
     );
     if (!boat || !isFriendly(unit, boat, diplomacy)) {
       delete unit.boardingTargetId;
+      combat?.cancel(unit);
+      unit.path = [];
       continue;
     }
     const nearBoat = Math.hypot(unit.x - boat.x, unit.y - boat.y) <= 2.4;
