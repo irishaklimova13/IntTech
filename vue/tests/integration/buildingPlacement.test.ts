@@ -8,6 +8,7 @@ import gameModule, { type GameState } from '../../src/store/game';
 
 const createGame = () => {
   const store = createStore({ modules: { game: gameModule } });
+
   return {
     game: useRtsGame(Math.random, store),
     processFrame: () => store.commit('game/PROCESS_FRAME', 0),
@@ -33,24 +34,16 @@ test('navigation building types place square footprints from 1x1 to 3x3', () => 
   };
 
   BUILDING_TYPES.forEach((type, index) => {
-    const position = positions[index]!;
-
+    const position = positions[index];
     assert.ok(position);
 
-    assert.equal(
-      game.canPlaceBuilding(type, position.x, position.y),
-      true,
-    );
+    assert.equal(game.canPlaceBuilding(type, position.x, position.y), true);
 
-    const building = game.placeBuilding(
-      type,
-      position.x,
-      position.y,
-    );
+    const building = game.placeBuilding(type, position.x, position.y);
 
-  if (!building) {
-    throw new Error('Building was not created');
-  }
+    if (!building) {
+      throw new Error('Building was not created');
+    }
 
     processFrame();
 
@@ -58,8 +51,9 @@ test('navigation building types place square footprints from 1x1 to 3x3', () => 
     assert.equal(building.maxHealth, type.maxHp);
   });
 
-  const buildings = state().entities.filter((entity) =>
-    entity.kind === 'building');
+  const buildings = state().entities.filter(
+    (entity) => entity.kind === 'building',
+  );
 
   assert.equal(buildings.length, BUILDING_TYPES.length);
 });
