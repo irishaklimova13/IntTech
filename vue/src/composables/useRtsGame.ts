@@ -18,6 +18,7 @@ import {
   producerCount,
   type CombatDiplomacy,
 } from '../game/combat/unitActions';
+import { createTargetSelector } from '../game/scenarios/targetSelection';
 import {
   getFactionRelation,
   type FactionRelation,
@@ -72,7 +73,9 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const resourceSources = computed(() => gameState.value.resourceSources);
   const nationResourceStocks = computed(() => gameState.value.nationResourceStocks);
 
-  type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost';
+  type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost' | 'draw';
+  // Statuses which end the scenario: the queue is frozen and a restart is offered.
+  const finishedStatuses: readonly GameStatus[] = ['won', 'lost', 'draw'];
   const factions = computed(() => gameState.value.factions);
   const factionRelations = computed(() => gameState.value.factionRelations);
   const playerFactionId = computed(() => gameState.value.playerFactionId);
@@ -204,8 +207,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const scenarioTime = ref(0);
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
   const factionPlacementMessage = ref('');
-  const isGameOver = computed(() => gameStatus.value === 'won' ||
-    gameStatus.value === 'lost');
+  const isGameOver = computed(() => finishedStatuses.includes(gameStatus.value));
   const canSpawnFactionUnits = computed(() =>
     !isEditing.value && gameStatus.value === 'ready');
   const canConfigureRelations = computed(() =>
@@ -728,6 +730,29 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       ? entity.factionId === playerFactionId.value
       : entity.groupId === PLAYER_GROUP;
 
+  /** Cheapest fighter a standing building can both train and pay for. */
+  const affordableWeapon = (
+    building: Building,
+    stock: ResourceStock | undefined,
+  ): WeaponType | undefined => {
+    const weapons = allowedWeaponsForBuilding(building);
+    const preferred = defaultWeapon(
+      building.color,
+      building.spawnType === 'water',
+    );
+    const ordered = weapons.includes(preferred)
+      ? [preferred, ...weapons.filter(item => item !== preferred)]
+      : [...weapons];
+    return ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
+  };
+
+  /** Whether a standing building can still put a fighter on the field. */
+  const buildingCanFieldFighter = (building: Building): boolean =>
+    canSpawnCombatFromBuilding(building) &&
+    affordableWeapon(building, building.factionId === undefined
+      ? undefined
+      : nationResourceStocks.value[building.factionId]) !== undefined;
+
   // Living fighters AND standing buildings keep a faction in the game.
   // Multiple independent factions use pairwise diplomacy to decide whether
   // any rivals of the player still remain on the map.
@@ -752,71 +777,29 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (!hasLivingRivals) {
       gameStatus.value = 'won';
       gameMessage.value = 'Победа! Отряды и постройки противников уничтожены.';
+      return;
+    }
+
+    // Walls do not fight: the war survives only by a worker who can earn a fighter
+    // or a building whose treasury can pay one.
+    const warCanGoOn = (entity: Entity): boolean => entity.kind === 'unit' ||
+      (entity.kind === 'building' && buildingCanFieldFighter(entity));
+
+    if (!active.some(warCanGoOn)) {
+      gameStatus.value = 'draw';
+      gameMessage.value =
+        'Ничья. Бойцов и рабочих не осталось, а выставить новых нечем: воевать некому.';
     }
   };
+
+  const selectTargets = createTargetSelector(() => playerFactionId.value);
 
   const assignAiScenarioTargets = () => {
-    const currentDiplomacy = diplomacy();
-    const aliveEntities = entities.value.filter(
-      (entity) => entity.hp > 0 && (entity.kind !== 'unit' || !entity.transportId),
-    );
-    const aliveUnits = aliveEntities.filter(
-      (entity): entity is Unit => entity.kind === 'unit',
-    );
-    const aliveBuildings = aliveEntities.filter(
-      (entity): entity is Building => entity.kind === 'building',
-    );
+    const orders = selectTargets(entities.value, diplomacy(), scenarioTime.value);
 
-    for (const unit of aliveUnits) {
-      if (
-        isWorker(unit) ||
-        unit.stance === 'hold' ||
-        unit.factionId === undefined ||
-        unit.factionId === playerFactionId.value
-      ) {
-        continue;
-      }
-
-      if (unit.activeCommand?.type === 'ATTACK' && unit.activeCommand.targetId) {
-        const currentTarget = aliveEntities.find(
-          (entity) => entity.id === unit.activeCommand?.targetId,
-        );
-        if (currentTarget && isEnemy(unit, currentTarget, currentDiplomacy)) {
-          continue;
-        }
-      }
-
-      const rivalUnit = aliveUnits
-        .filter((other) => other.id !== unit.id && isEnemy(unit, other, currentDiplomacy))
-        .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b, unit))[0];
-
-      const rivalTarget: Entity | undefined = rivalUnit ?? aliveBuildings
-        .filter((building) => isEnemy(unit, building, currentDiplomacy))
-        .sort((a, b) => distanceBetween(a, unit) - distanceBetween(b, unit))[0];
-
-      if (rivalTarget) {
-        enqueue({
-          type: 'ATTACK_REQUESTED',
-          entityId: unit.id,
-          targetId: rivalTarget.id,
-        });
-      }
+    for (const order of orders) {
+      enqueue({ type: 'ATTACK_REQUESTED', ...order });
     }
-  };
-
-  const pickAiWeapon = (
-    building: Building,
-    stock: ResourceStock,
-  ): WeaponType | undefined => {
-    const weapons = allowedWeaponsForBuilding(building);
-    const preferred = defaultWeapon(
-      building.color,
-      building.spawnType === 'water',
-    );
-    const ordered = weapons.includes(preferred)
-      ? [preferred, ...weapons.filter(item => item !== preferred)]
-      : [...weapons];
-    return ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
   };
 
   const recruitAiUnits = () => {
@@ -835,7 +818,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
           producerCount(entities.value, entity.id) < PRODUCER_LIMIT,
       );
       for (const building of buildings) {
-        const weapon = pickAiWeapon(building, stock);
+        const weapon = affordableWeapon(building, stock);
         if (!weapon) continue;
         const terrain = building.spawnType ?? 'land';
         if (!findSpawnPosition(occupied, building, terrain)) continue;
@@ -1145,7 +1128,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     // base.
     // The loop freezes the queue once the outcome is known, so orders clicked on
     // the victory screen would otherwise hit the fresh scenario all at once.
-    if (gameStatus.value === 'won' || gameStatus.value === 'lost') {
+    if (finishedStatuses.includes(gameStatus.value)) {
       store.dispatch('game/discardEvents');
       factions.value.forEach(faction => {
         const occupied = plannedEntities();

@@ -1,14 +1,19 @@
 import { distanceFromBuildingFootprint } from '../entities/buildings';
 import {
   isWorker,
+  type Building,
   type Entity,
   type Unit,
 } from '../entities/entities';
-import {
-  canTraverseTerrain,
-  findNearestTerrainTile,
-} from '../map/terrain';
+import { findNearestTerrainTile } from '../map/terrain';
 import { findPath, type Point } from '../movement/pathfinding';
+import {
+  approachRoute,
+  blocksTile,
+  BUILDING_CLEARANCE,
+  canStrike,
+  type AttackRoute,
+} from './attackPositions';
 import type { CombatVisualEvent } from './combatVisuals';
 import {
   combatDistance,
@@ -84,12 +89,6 @@ export interface UnitEffects {
   engaged: boolean;
 }
 
-const BUILDING_CLEARANCE = 0.8;
-const UNIT_CLEARANCE = 0.8;
-const EPSILON = 0.0001;
-const MELEE_SLOT_RADIUS = 1.1;
-const BUILDING_APPROACH_OFFSET = 0.9;
-const DEFAULT_ATTACK_RANGE = 1.15;
 const AGGRO_SCAN_INTERVAL = 0.25;
 const AGGRO_RANGE = 3;
 const DEFENSE_RADIUS = 3;
@@ -97,6 +96,7 @@ const LEASH_DISTANCE = 5;
 const REPATH_INTERVAL = 0.4;
 const STUCK_TIMEOUT = 2;
 const IGNORE_DURATION = 3;
+const SIEGE_RETRY_DELAY = 12;
 const REST_DURATION = 1.2;
 const DISENGAGE_DURATION = 1.5;
 const MEDICINE_DURATION = 2;
@@ -131,60 +131,6 @@ const resolveAttackPeriod = (unit: Unit): number | null => {
   return 1 / Math.max(MIN_ATTACK_SPEED, unit.attackSpeed ?? 1);
 };
 
-const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
-  const candidates: Point[] = [];
-  const isRanged = rangedWeapon(unit.weapon);
-
-  if (target.kind === 'unit') {
-    // Eight evenly spaced positions separated by more than the collision diameter.
-    const radius = isRanged ? unit.attackRange * 0.8 : MELEE_SLOT_RADIUS;
-    for (let i = 0; i < 8; i++) {
-      const angle = (i * Math.PI) / 4;
-      candidates.push({
-        x: target.x + Math.cos(angle) * radius,
-        y: target.y + Math.sin(angle) * radius,
-      });
-    }
-    return candidates;
-  }
-
-  if (isRanged) {
-    const center = entityCenter(target);
-    const halfSize = target.sizeTiles / 2;
-    const rings = [
-      halfSize + Math.max(BUILDING_APPROACH_OFFSET, unit.attackRange * 0.75),
-      halfSize + Math.max(BUILDING_APPROACH_OFFSET, unit.attackRange * 0.45),
-    ];
-
-    for (const radius of rings) {
-      for (let i = 0; i < 12; i++) {
-        const angle = (i * Math.PI) / 6;
-        candidates.push({
-          x: center.x + Math.cos(angle) * radius,
-          y: center.y + Math.sin(angle) * radius,
-        });
-      }
-    }
-  }
-
-  const left = Math.round(target.x) - 0.5;
-  const top = Math.round(target.y) - 0.5;
-  const right = left + target.sizeTiles;
-  const bottom = top + target.sizeTiles;
-
-  for (let i = 0; i <= target.sizeTiles * 2; i++) {
-    const offset = i / 2;
-    candidates.push(
-      { x: left - BUILDING_APPROACH_OFFSET, y: top + offset },
-      { x: right + BUILDING_APPROACH_OFFSET, y: top + offset },
-      { x: left + offset, y: top - BUILDING_APPROACH_OFFSET },
-      { x: left + offset, y: bottom + BUILDING_APPROACH_OFFSET },
-    );
-  }
-
-  return candidates;
-};
-
 export function createUnitActions(
   initialEntities: Entity[],
   effects: Record<string, UnitEffects>,
@@ -207,13 +153,9 @@ export function createUnitActions(
   let clock = 0;
   let scanIn = 0;
 
-  const hostile = (first: Entity, second: Entity) => {
-    return isEnemy(first, second, diplomacy);
-  };
+  const hostile = (first: Entity, second: Entity) => isEnemy(first, second, diplomacy);
 
-  const friendly = (first: Entity, second: Entity) => {
-    return isFriendly(first, second, diplomacy);
-  };
+  const friendly = (first: Entity, second: Entity) => isFriendly(first, second, diplomacy);
 
   const medicine = (unit: Unit): MedicineState => {
     let state = medicines.get(unit.id);
@@ -230,120 +172,41 @@ export function createUnitActions(
     return state;
   };
 
-  const effect = (id: string): UnitEffects => {
-    return effects[id] ?? (effects[id] = {
-        hit: 0,
-        rest: 0,
-        smoke: 0,
-        strike: 0,
-        ultimate: 0,
-        facingLeft: false,
-        healing: 0,
-        engaged: false,
-      });
-  };
+  const effect = (id: string): UnitEffects =>
+    effects[id] ?? (effects[id] = {
+      hit: 0,
+      rest: 0,
+      smoke: 0,
+      strike: 0,
+      ultimate: 0,
+      facingLeft: false,
+      healing: 0,
+      engaged: false,
+    });
 
-  const isTileBlocked = (unit: Unit, x: number, y: number): boolean => {
-    return !canTraverseTerrain(x, y, unit.movementType) ||
-      entities.some(
-        (entity) =>
-          entity.kind === 'building' &&
-          distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
-      );
-  };
+  const isTileBlocked = (unit: Unit, x: number, y: number): boolean =>
+    blocksTile(entities, unit, x, y);
 
-  const hasClearShot = (unit: Unit, target: Entity): boolean => {
-    if (!rangedWeapon(unit.weapon)) {
-      return true;
-    }
+  const inRange = (unit: Unit, target: Entity): boolean =>
+    canStrike(entities, unit, target);
 
-    const aim = entityCenter(target);
-    const steps = Math.ceil(Math.hypot(aim.x - unit.x, aim.y - unit.y) * 5);
-
-    for (let i = 1; i < steps; i++) {
-      const x = unit.x + ((aim.x - unit.x) * i) / steps;
-      const y = unit.y + ((aim.y - unit.y) * i) / steps;
-      const obstructed = entities.some(
-        (entity) =>
-          entity.kind === 'building' &&
-          entity.id !== target.id &&
-          buildingContains(entity, Math.round(x), Math.round(y)),
-      );
-      if (obstructed) {
-        return false;
-      }
-    }
-
-    return true;
-  };
-
-  const inRange = (unit: Unit, target: Entity): boolean => {
-    return combatDistance(unit, target) <= (unit.attackRange ?? DEFAULT_ATTACK_RANGE) &&
-      hasClearShot(unit, target);
-  };
-
-  const isApproachSlotFree = (unit: Unit, target: Entity, point: Point): boolean => {
-    return canTraverseTerrain(point.x, point.y, unit.movementType) &&
-      !entities.some(
-        (entity) =>
-          entity.kind === 'building' &&
-          distanceFromBuildingFootprint(point.x, point.y, entity) < BUILDING_CLEARANCE,
-      ) &&
-      inRange({ ...unit, ...point }, target) &&
-      !entities.some(
-        (entity) =>
-          entity.kind === 'unit' &&
-          !entity.transportId &&
-          entity.id !== unit.id &&
-          entity.hp > 0 &&
-          Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_CLEARANCE,
-      ) &&
-      ![...slots].some(
-        ([id, slot]) =>
-          id !== unit.id &&
-          Math.hypot(slot.point.x - point.x, slot.point.y - point.y) < UNIT_CLEARANCE,
-      );
-  };
-
-  const approach = (unit: Unit, target: Entity, reserve = false): Point[] => {
-    const candidates = buildApproachCandidates(unit, target).sort(
-      (first, second) =>
-        Math.hypot(unit.x - first.x, unit.y - first.y) -
-        Math.hypot(unit.x - second.x, unit.y - second.y),
-    );
-
-    const previous = slots.get(unit.id);
-    if (previous?.targetId === target.id && isApproachSlotFree(unit, target, previous.point)) {
-      candidates.unshift(previous.point);
-    }
-
-    for (const point of candidates) {
-      if (!isApproachSlotFree(unit, target, point)) {
-        continue;
-      }
-
-      const path = findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
-        if (x === Math.round(point.x) && y === Math.round(point.y)) {
-          return false;
-        }
-        if (x === Math.round(unit.x) && y === Math.round(unit.y)) {
-          return false;
-        }
-        return isTileBlocked(unit, x, y);
-      });
-
-      if (path.length > 0) {
-        if (reserve) {
-          slots.set(unit.id, { targetId: target.id, point });
-        }
-        return path;
-      }
-    }
+  /** Road to the nearest free attack position, claiming a reserved one while it works. */
+  const approach = (unit: Unit, target: Entity, reserve = false): AttackRoute | null => {
+    const kept = slots.get(unit.id);
+    const route = approachRoute(entities, slots, unit, target, {
+      avoidCrowds: true,
+      keep: kept?.targetId === target.id ? kept.point : undefined,
+    });
 
     if (reserve) {
-      slots.delete(unit.id);
+      if (route) {
+        slots.set(unit.id, { targetId: target.id, point: route.point });
+      } else {
+        slots.delete(unit.id);
+      }
     }
-    return [];
+
+    return route;
   };
 
   const finish = (unit: Unit, rest = false, resume = true) => {
@@ -391,7 +254,12 @@ export function createUnitActions(
       hostile(unit, target);
   };
 
-  const begin = (unit: Unit, target: Entity, defensive: boolean): boolean => {
+  const begin = (
+    unit: Unit,
+    target: Entity,
+    defensive: boolean,
+    route?: AttackRoute,
+  ): boolean => {
     if (!canEngage(unit, target)) {
       return false;
     }
@@ -408,15 +276,21 @@ export function createUnitActions(
     medicineState.drinking = 0;
     medicineState.pending = false;
     effect(unit.id).healing = 0;
+    // The order wipes the position held for the previous target.
     finish(unit, false, false);
     orders.set(unit.id, {
       targetId: target.id,
-      repath: 0,
+      repath: route ? REPATH_INTERVAL : 0,
       windup: -1,
       stuck: 0,
       defensive,
       anchor: { x: unit.x, y: unit.y },
     });
+
+    if (route) {
+      unit.path = route.path;
+    }
+
     return true;
   };
 
@@ -527,16 +401,15 @@ export function createUnitActions(
     return true;
   };
 
-  const enemiesNearby = (unit: Unit): boolean => {
-    return entities.some(
-        (entity) =>
-          entity.kind === 'unit' &&
-          !entity.transportId &&
-          entity.hp > 0 &&
-          hostile(unit, entity) &&
-          combatDistance(unit, entity) <= AGGRO_RANGE,
-      );
-  };
+  const enemiesNearby = (unit: Unit): boolean =>
+    entities.some(
+      (entity) =>
+        entity.kind === 'unit' &&
+        !entity.transportId &&
+        entity.hp > 0 &&
+        hostile(unit, entity) &&
+        combatDistance(unit, entity) <= AGGRO_RANGE,
+    );
 
   const heal = (unit: Unit): boolean => {
     const state = medicine(unit);
@@ -685,27 +558,46 @@ export function createUnitActions(
       }
 
       const scanRange = Math.max(AGGRO_RANGE, unit.attackRange);
-      const enemies = entities
-        .filter(
-          (entity): entity is Unit =>
-            entity.kind === 'unit' &&
-            !entity.transportId &&
-            entity.hp > 0 &&
-            hostile(unit, entity) &&
-            combatDistance(unit, entity) <= scanRange &&
-            (unit.stance !== 'hold' || inRange(unit, entity)) &&
-            !ignored.has(`${unit.id}:${entity.id}`),
-        )
-        .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second));
+      // A fighter holding ground never leaves it, but he shoots whatever he reaches.
+      const holds = unit.stance === 'hold';
+      const targetable = (enemy: Entity): boolean =>
+        (enemy.kind === 'building' || !enemy.transportId) &&
+        enemy.hp > 0 &&
+        combatDistance(unit, enemy) <= scanRange &&
+        hostile(unit, enemy) &&
+        (!holds || inRange(unit, enemy)) &&
+        !ignored.has(`${unit.id}:${enemy.id}`);
+      const byDistance = (first: Entity, second: Entity) =>
+        combatDistance(unit, first) - combatDistance(unit, second);
 
-      for (const enemy of enemies) {
-        if (inRange(unit, enemy) || approach(unit, enemy).length > 0) {
-          if (begin(unit, enemy, true) && marches.has(unit.id)) {
+      const soldiers = entities
+        .filter((enemy): enemy is Unit => enemy.kind === 'unit' && targetable(enemy))
+        .sort(byDistance);
+      // Fighters are attacked first: camps are probed only once nobody is left.
+      const camps = soldiers.length === 0
+        ? entities
+            .filter((enemy): enemy is Building =>
+              enemy.kind === 'building' && targetable(enemy))
+            .sort(byDistance)
+        : [];
+
+      for (const enemy of [...soldiers, ...camps]) {
+        const withinRange = inRange(unit, enemy);
+        const route = withinRange ? null : approach(unit, enemy);
+
+        if (withinRange || route) {
+          // A march shares its encounter with nearby comrades, as a hand-given attack.
+          if (begin(unit, enemy, true, route ?? undefined) && marches.has(unit.id)) {
             defend(enemy, unit);
           }
           break;
         }
-        ignored.set(`${unit.id}:${enemy.id}`, clock + IGNORE_DURATION);
+
+        // A wall stands still: a road that failed is not worth walking again soon.
+        ignored.set(
+          `${unit.id}:${enemy.id}`,
+          clock + (enemy.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
+        );
       }
     }
   };
@@ -731,16 +623,18 @@ export function createUnitActions(
         continue;
       }
 
+      // The leash is measured to the target centre: the far wall of a big building is
+      // close even when its anchor corner is not.
+      const aim = entityCenter(target);
       if (
         order.defensive &&
-        Math.hypot(target.x - order.anchor.x, target.y - order.anchor.y) > LEASH_DISTANCE
+        Math.hypot(aim.x - order.anchor.x, aim.y - order.anchor.y) > LEASH_DISTANCE
       ) {
         ignored.set(`${id}:${target.id}`, clock + IGNORE_DURATION);
         finish(unit);
         continue;
       }
 
-      const aim = entityCenter(target);
       effect(id).facingLeft = (aim.x - unit.x) - (aim.y - unit.y) < 0;
       order.repath -= dt;
 
@@ -752,12 +646,16 @@ export function createUnitActions(
         order.windup = -1;
         effect(id).strike = 0;
         if (order.repath <= 0) {
-          unit.path = approach(unit, target, true);
+          unit.path = approach(unit, target, true)?.path ?? [];
           order.repath = REPATH_INTERVAL;
         }
         order.stuck = unit.path.length > 0 ? 0 : order.stuck + dt;
         if (order.stuck > STUCK_TIMEOUT) {
-          ignored.set(`${id}:${target.id}`, clock + IGNORE_DURATION);
+          // A wall stays put: its road is forgotten far longer than a soldier's.
+          ignored.set(
+            `${id}:${target.id}`,
+            clock + (target.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
+          );
           finish(unit);
         }
         continue;
@@ -901,20 +799,15 @@ export function createUnitActions(
     setDiplomacy: (next?: CombatDiplomacy) => {
       diplomacy = next;
     },
-    isBusy: (id: string) => {
-      return (
-        orders.has(id) ||
-        marches.has(id) ||
-        (medicines.get(id)?.drinking ?? 0) > 0
-      );
-    },
+    isBusy: (id: string) =>
+      orders.has(id) ||
+      marches.has(id) ||
+      (medicines.get(id)?.drinking ?? 0) > 0,
     tick,
     effect,
-    isAttacking: (id: string) => {
-      return orders.has(id);
-    },
-    getAttackSlot: (id: string) => {
-      return slots.get(id)?.point;
-    },
+    // Re-issuing an order against the current target keeps the prepared blow.
+    isAttacking: (id: string, targetId?: string) =>
+      orders.has(id) && (targetId === undefined || orders.get(id)?.targetId === targetId),
+    getAttackSlot: (id: string) => slots.get(id)?.point,
   };
 }

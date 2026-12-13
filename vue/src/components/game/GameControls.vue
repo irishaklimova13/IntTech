@@ -162,6 +162,7 @@ const statusLabels = {
   paused: 'Пауза',
   won: 'Победа',
   lost: 'Поражение',
+  draw: 'Ничья',
 } as const;
 
 const playerFaction = computed(() =>
@@ -188,10 +189,8 @@ const scenarioTimeLabel = computed(() => {
   return `${minutes}:${seconds}`;
 });
 
-const canStartScenario = computed(() => {
-  const status = props.game.gameStatus.value;
-  return status === 'ready' || status === 'won' || status === 'lost';
-});
+const canStartScenario = computed(() =>
+  props.game.gameStatus.value === 'ready' || props.game.isGameOver.value);
 
 const startButtonLabel = computed(() =>
   props.game.gameStatus.value === 'ready' ? '▶ Старт' : '↻ Заново',
