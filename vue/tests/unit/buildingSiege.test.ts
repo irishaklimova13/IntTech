@@ -1,10 +1,8 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  canReachTarget,
-  createUnitActions,
-} from '../../src/game/combat/unitActions';
+import { canReachTarget } from '../../src/game/combat/attackPositions';
+import { createUnitActions } from '../../src/game/combat/unitActions';
 import {
   createBuilding,
   createUnit,

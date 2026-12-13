@@ -51,8 +51,15 @@ const setup = () => {
       store.commit('game/PROCESS_FRAME', { deltaSeconds: dt, autoCombat });
     }
   };
-  const factionById = (id: number) =>
-    state().factions.find((faction) => faction.id === id)!;
+  const factionById = (id: number): Faction => {
+    const faction = state().factions.find((current) => current.id === id);
+
+    if (faction === undefined) {
+      throw new Error(`faction ${id} does not exist`);
+    }
+
+    return faction;
+  };
   const get = (id: string) =>
     state().entities.find((entity) => entity.id === id);
   const fillBothTreasuries = (amount: number) => store.replaceState({

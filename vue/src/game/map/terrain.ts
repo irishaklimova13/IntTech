@@ -66,7 +66,7 @@ export const getTerrainAt = (
   x: number,
   y: number,
 ): TerrainType | null => {
-  if (!isInsideMap(x, y)) {
+  if (isInsideMap(x, y) === false) {
     return null;
   }
 
@@ -134,7 +134,7 @@ const findBestTileInRing = (
       const x = origin.x + dx;
       const y = origin.y + dy;
 
-      if (!canTraverseTerrain(x, y, terrain) || isOccupied(x, y)) {
+      if (canTraverseTerrain(x, y, terrain) === false || isOccupied(x, y)) {
         continue;
       }
 
@@ -157,7 +157,7 @@ export const findNearestTerrainTile = (
   terrain: TerrainType,
   isOccupied: (x: number, y: number) => boolean = () => false,
 ): Point | null => {
-  if (!Number.isFinite(startX) || !Number.isFinite(startY)) {
+  if (Number.isFinite(startX) === false || Number.isFinite(startY) === false) {
     return null;
   }
 
@@ -205,39 +205,35 @@ const tileIndex = (map: MapModel, x: number, y: number): number =>
   (x - map.bounds.minX) * map.size + (y - map.bounds.minY);
 
 /**
- * Flood fill of orthogonally joined tiles. Diagonal steps are left out on purpose:
- * a route may only cut a corner when both side tiles are free, so tiles joined by a
- * corner alone are unreachable for every movement type, exactly as here.
+ * Flood fill of orthogonally joined tiles: a route never cuts a corner, so tiles
+ * joined by a corner alone are as unreachable as tiles across water.
  */
 const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
   const regions = new Int16Array(map.size * map.size).fill(-1);
-  const pending: number[] = [];
   let region = 0;
 
   for (const tile of map.tiles) {
-    if (regions[tileIndex(map, tile.x, tile.y)] !== -1 ||
-      !canTraverseTerrain(tile.x, tile.y, type)) {
+    const entered = tileIndex(map, tile.x, tile.y);
+
+    if (regions[entered] !== -1 || canTraverseTerrain(tile.x, tile.y, type) === false) {
       continue;
     }
 
-    regions[tileIndex(map, tile.x, tile.y)] = region;
-    pending.push(tile.x, tile.y);
+    regions[entered] = region;
+    const queue: { x: number, y: number }[] = [{ x: tile.x, y: tile.y }];
 
-    while (pending.length > 0) {
-      const y = pending.pop()!;
-      const x = pending.pop()!;
+    for (let head = 0; head < queue.length; head++) {
+      const from = queue[head];
 
       for (const { dx, dy } of NEIGHBOURS) {
-        const nextX = x + dx;
-        const nextY = y + dy;
+        const nextX = from.x + dx;
+        const nextY = from.y + dy;
+        const next = tileIndex(map, nextX, nextY);
 
-        if (regions[tileIndex(map, nextX, nextY)] !== -1 ||
-          !canTraverseTerrain(nextX, nextY, type)) {
-          continue;
+        if (regions[next] === -1 && canTraverseTerrain(nextX, nextY, type)) {
+          regions[next] = region;
+          queue.push({ x: nextX, y: nextY });
         }
-
-        regions[tileIndex(map, nextX, nextY)] = region;
-        pending.push(nextX, nextY);
       }
     }
 
@@ -247,14 +243,13 @@ const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
   return regions;
 };
 
-// Regions only depend on terrain, so they outlive every unit and every order.
+// Regions depend on terrain only, so they outlive every unit and every order.
 const regionsByMap = new WeakMap<MapModel, Map<TerrainType, Int16Array>>();
 
 /**
- * Number of the walkable area a tile belongs to, or -1 when the tile cannot be
- * entered at all. Two tiles with different numbers are separated by terrain, so
- * no route between them exists however buildings are placed: buildings only ever
- * block extra tiles.
+ * Number of the walkable area of a tile, or -1 when the tile cannot be entered.
+ * Different numbers mean terrain separates the tiles, so no route joins them:
+ * buildings only ever block extra tiles.
  */
 export const terrainRegion = (
   x: number,
@@ -271,7 +266,7 @@ export const terrainRegion = (
   const tileX = Math.round(x);
   const tileY = Math.round(y);
 
-  if (!isPointInsideBounds(tileX, tileY, map.bounds)) {
+  if (isPointInsideBounds(tileX, tileY, map.bounds) === false) {
     return -1;
   }
 

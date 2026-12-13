@@ -5,12 +5,15 @@ import {
   type Entity,
   type Unit,
 } from '../entities/entities';
-import {
-  canTraverseTerrain,
-  findNearestTerrainTile,
-  terrainRegion,
-} from '../map/terrain';
+import { findNearestTerrainTile } from '../map/terrain';
 import { findPath, type Point } from '../movement/pathfinding';
+import {
+  approachRoute,
+  blocksTile,
+  BUILDING_CLEARANCE,
+  canStrike,
+  type AttackRoute,
+} from './attackPositions';
 import type { CombatVisualEvent } from './combatVisuals';
 import {
   combatDistance,
@@ -86,12 +89,6 @@ export interface UnitEffects {
   engaged: boolean;
 }
 
-const BUILDING_CLEARANCE = 0.8;
-const UNIT_CLEARANCE = 0.8;
-const EPSILON = 0.0001;
-const MELEE_SLOT_RADIUS = 1.1;
-const BUILDING_APPROACH_OFFSET = 0.9;
-const DEFAULT_ATTACK_RANGE = 1.15;
 const AGGRO_SCAN_INTERVAL = 0.25;
 const AGGRO_RANGE = 3;
 const DEFENSE_RADIUS = 3;
@@ -100,7 +97,6 @@ const REPATH_INTERVAL = 0.4;
 const STUCK_TIMEOUT = 2;
 const IGNORE_DURATION = 3;
 const SIEGE_RETRY_DELAY = 12;
-const REACH_PROBES = 6;
 const REST_DURATION = 1.2;
 const DISENGAGE_DURATION = 1.5;
 const MEDICINE_DURATION = 2;
@@ -133,256 +129,6 @@ const resolveAttackPeriod = (unit: Unit): number | null => {
   }
 
   return 1 / Math.max(MIN_ATTACK_SPEED, unit.attackSpeed ?? 1);
-};
-
-const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
-  const candidates: Point[] = [];
-  const isRanged = rangedWeapon(unit.weapon);
-
-  if (target.kind === 'unit') {
-    // Eight evenly spaced positions separated by more than the collision diameter.
-    const radius = isRanged ? unit.attackRange * 0.8 : MELEE_SLOT_RADIUS;
-    for (let i = 0; i < 8; i++) {
-      const angle = (i * Math.PI) / 4;
-      candidates.push({
-        x: target.x + Math.cos(angle) * radius,
-        y: target.y + Math.sin(angle) * radius,
-      });
-    }
-    return candidates;
-  }
-
-  if (isRanged) {
-    const center = entityCenter(target);
-    const halfSize = target.sizeTiles / 2;
-    const rings = [
-      halfSize + Math.max(BUILDING_APPROACH_OFFSET, unit.attackRange * 0.75),
-      halfSize + Math.max(BUILDING_APPROACH_OFFSET, unit.attackRange * 0.45),
-    ];
-
-    for (const radius of rings) {
-      for (let i = 0; i < 12; i++) {
-        const angle = (i * Math.PI) / 6;
-        candidates.push({
-          x: center.x + Math.cos(angle) * radius,
-          y: center.y + Math.sin(angle) * radius,
-        });
-      }
-    }
-  }
-
-  const left = Math.round(target.x) - 0.5;
-  const top = Math.round(target.y) - 0.5;
-  const right = left + target.sizeTiles;
-  const bottom = top + target.sizeTiles;
-
-  for (let i = 0; i <= target.sizeTiles * 2; i++) {
-    const offset = i / 2;
-    candidates.push(
-      { x: left - BUILDING_APPROACH_OFFSET, y: top + offset },
-      { x: right + BUILDING_APPROACH_OFFSET, y: top + offset },
-      { x: left + offset, y: top - BUILDING_APPROACH_OFFSET },
-      { x: left + offset, y: bottom + BUILDING_APPROACH_OFFSET },
-    );
-  }
-
-  return candidates;
-};
-
-/** Tile a fighter may not stand on: wrong terrain or too close to a building. */
-const blocksTile = (
-  entities: Entity[],
-  unit: Pick<Unit, 'movementType'>,
-  x: number,
-  y: number,
-): boolean =>
-  !canTraverseTerrain(x, y, unit.movementType) ||
-  entities.some(
-    (entity) =>
-      entity.kind === 'building' &&
-      distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
-  );
-
-/** Whether a shot from the fighter to the target flies free of every other wall. */
-const shotIsClear = (entities: Entity[], unit: Unit, target: Entity): boolean => {
-  if (!rangedWeapon(unit.weapon)) {
-    return true;
-  }
-
-  const aim = entityCenter(target);
-  const steps = Math.ceil(Math.hypot(aim.x - unit.x, aim.y - unit.y) * 5);
-
-  for (let i = 1; i < steps; i++) {
-    const x = unit.x + ((aim.x - unit.x) * i) / steps;
-    const y = unit.y + ((aim.y - unit.y) * i) / steps;
-    const obstructed = entities.some(
-      (entity) =>
-        entity.kind === 'building' &&
-        entity.id !== target.id &&
-        buildingContains(entity, Math.round(x), Math.round(y)),
-    );
-
-    if (obstructed) {
-      return false;
-    }
-  }
-
-  return true;
-};
-
-/** Whether the fighter can hit the target from where he stands. */
-const canStrike = (entities: Entity[], unit: Unit, target: Entity): boolean =>
-  combatDistance(unit, target) <= (unit.attackRange ?? DEFAULT_ATTACK_RANGE) &&
-  shotIsClear(entities, unit, target);
-
-type AttackSlots = ReadonlyMap<string, { targetId: string; point: Point }>;
-
-// A reachability question is about the map, not about the fighters standing around,
-// so the probe neither claims nor respects any attack post.
-const NO_SLOTS: AttackSlots = new Map();
-
-interface ApproachRequest {
-  /** Position this fighter already reserved, reused while it still works. */
-  keep?: Point;
-  /** Free approach tiles must also be free of other fighters and their slots. */
-  avoidCrowds?: boolean;
-  /** Ceiling on routed candidates: the nearest few settle a reachability question. */
-  probes?: number;
-}
-
-/** Whether the fighter may stand on the tile and hit the target from it. */
-const strikeSpotIsFree = (
-  entities: Entity[],
-  unit: Unit,
-  target: Entity,
-  point: Point,
-): boolean =>
-  !blocksTile(entities, unit, point.x, point.y) &&
-  canStrike(entities, { ...unit, ...point }, target);
-
-/** Whether no other fighter stands on the tile or has claimed it as his post. */
-const postIsUnclaimed = (
-  entities: Entity[],
-  slots: AttackSlots,
-  unit: Unit,
-  point: Point,
-): boolean =>
-  !entities.some(
-    (entity) =>
-      entity.kind === 'unit' &&
-      !entity.transportId &&
-      entity.id !== unit.id &&
-      entity.hp > 0 &&
-      Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_CLEARANCE,
-  ) && ![...slots].some(
-    ([id, slot]) =>
-      id !== unit.id &&
-      Math.hypot(slot.point.x - point.x, slot.point.y - point.y) < UNIT_CLEARANCE,
-  );
-
-const spotIsFree = (
-  entities: Entity[],
-  slots: AttackSlots,
-  unit: Unit,
-  target: Entity,
-  point: Point,
-  avoidCrowds: boolean,
-): boolean =>
-  strikeSpotIsFree(entities, unit, target, point) &&
-  (!avoidCrowds || postIsUnclaimed(entities, slots, unit, point));
-
-interface AttackRoute {
-  point: Point;
-  path: Point[];
-}
-
-/**
- * Nearest tile the fighter can both stand on and strike from, with the road to it,
- * or nothing when the target cannot be attacked at all. Candidates separated by
- * terrain from the fighter are dropped before any search, and only the closest
- * acceptable ones are ever routed.
- */
-const approachRoute = (
-  entities: Entity[],
-  slots: AttackSlots,
-  unit: Unit,
-  target: Entity,
-  request: ApproachRequest = {},
-): AttackRoute | null => {
-  const region = terrainRegion(unit.x, unit.y, unit.movementType);
-  const candidates = buildApproachCandidates(unit, target)
-    .filter(
-      (point) =>
-        region < 0 ||
-        terrainRegion(point.x, point.y, unit.movementType) === region,
-    )
-    .sort(
-      (first, second) =>
-        Math.hypot(unit.x - first.x, unit.y - first.y) -
-        Math.hypot(unit.x - second.x, unit.y - second.y),
-    );
-
-  const { keep, avoidCrowds = false, probes = candidates.length } = request;
-
-  if (keep && spotIsFree(entities, slots, unit, target, keep, avoidCrowds)) {
-    candidates.unshift(keep);
-  }
-
-  let routed = 0;
-
-  for (const point of candidates) {
-    if (routed >= probes) {
-      break;
-    }
-
-    if (!spotIsFree(entities, slots, unit, target, point, avoidCrowds)) {
-      continue;
-    }
-
-    routed += 1;
-
-    const path = findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
-      if (x === Math.round(point.x) && y === Math.round(point.y)) {
-        return false;
-      }
-      if (x === Math.round(unit.x) && y === Math.round(unit.y)) {
-        return false;
-      }
-      return blocksTile(entities, unit, x, y);
-    });
-
-    if (path.length > 0) {
-      return { point, path };
-    }
-  }
-
-  return null;
-};
-
-/**
- * Whether a fighter is offered a fight he can actually take: strike from where he
- * stands or walk up to the target. A building needs a real route, because its walls
- * and the weapon range make the answer subtle. Another fighter only needs the map
- * region: nothing but water separates two soldiers, and a rival across the water is
- * named once and for all instead of being ordered about forever.
- */
-export const canReachTarget = (
-  unit: Unit,
-  target: Entity,
-  entities: Entity[],
-): boolean => {
-  if (target.kind === 'unit') {
-    const region = terrainRegion(unit.x, unit.y, unit.movementType);
-
-    return region < 0 ||
-      region === terrainRegion(target.x, target.y, unit.movementType) ||
-      canStrike(entities, unit, target);
-  }
-
-  return canStrike(entities, unit, target) ||
-    approachRoute(entities, NO_SLOTS, unit, target, {
-      probes: REACH_PROBES,
-    }) !== null;
 };
 
 export function createUnitActions(
@@ -444,10 +190,7 @@ export function createUnitActions(
   const inRange = (unit: Unit, target: Entity): boolean =>
     canStrike(entities, unit, target);
 
-  /**
-   * Road to the nearest free attack position, or nothing when the target cannot be
-   * attacked. A reserved position is claimed for as long as it stays usable.
-   */
+  /** Road to the nearest free attack position, claiming a reserved one while it works. */
   const approach = (unit: Unit, target: Entity, reserve = false): AttackRoute | null => {
     const kept = slots.get(unit.id);
     const route = approachRoute(entities, slots, unit, target, {
@@ -815,8 +558,7 @@ export function createUnitActions(
       }
 
       const scanRange = Math.max(AGGRO_RANGE, unit.attackRange);
-      // A fighter holding his ground never leaves it, yet an enemy standing within
-      // reach of his weapon is fair game.
+      // A fighter holding ground never leaves it, but he shoots whatever he reaches.
       const holds = unit.stance === 'hold';
       const targetable = (enemy: Entity): boolean =>
         (enemy.kind === 'building' || !enemy.transportId) &&
@@ -831,8 +573,7 @@ export function createUnitActions(
       const soldiers = entities
         .filter((enemy): enemy is Unit => enemy.kind === 'unit' && targetable(enemy))
         .sort(byDistance);
-      // Soldiers are fought first: roads to camps are walked only once nobody is left
-      // to fight, so a hundred fighters never probe every wall on the map.
+      // Fighters are attacked first: camps are probed only once nobody is left.
       const camps = soldiers.length === 0
         ? entities
             .filter((enemy): enemy is Building =>
@@ -845,16 +586,14 @@ export function createUnitActions(
         const route = withinRange ? null : approach(unit, enemy);
 
         if (withinRange || route) {
-          // A march shares its encounter with nearby comrades, just like an attack
-          // given by hand.
+          // A march shares its encounter with nearby comrades, as a hand-given attack.
           if (begin(unit, enemy, true, route ?? undefined) && marches.has(unit.id)) {
             defend(enemy, unit);
           }
           break;
         }
 
-        // A wall never walks away, so a road that failed once is not worth walking
-        // again on the next scan, while a soldier may free his way at any moment.
+        // A wall stands still: a road that failed is not worth walking again soon.
         ignored.set(
           `${unit.id}:${enemy.id}`,
           clock + (enemy.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
@@ -884,9 +623,8 @@ export function createUnitActions(
         continue;
       }
 
-      // The leash is measured to the centre of the target: a fighter attacking the far
-      // wall of a big building stands next to it although its anchor corner is far away,
-      // so measuring the corner cancels an attack a manually given order allows.
+      // The leash is measured to the target centre: the far wall of a big building is
+      // close even when its anchor corner is not.
       const aim = entityCenter(target);
       if (
         order.defensive &&
@@ -913,8 +651,7 @@ export function createUnitActions(
         }
         order.stuck = unit.path.length > 0 ? 0 : order.stuck + dt;
         if (order.stuck > STUCK_TIMEOUT) {
-          // Abandoning one target does not close the others: a wall stays where it is,
-          // so its road is forgotten for much longer than the road to a walking soldier.
+          // A wall stays put: its road is forgotten far longer than a soldier's.
           ignored.set(
             `${id}:${target.id}`,
             clock + (target.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
@@ -1068,8 +805,7 @@ export function createUnitActions(
       (medicines.get(id)?.drinking ?? 0) > 0,
     tick,
     effect,
-    // Re-issuing an order against the target a fighter is already swinging at is
-    // recognised here, so it does not throw away the prepared blow.
+    // Re-issuing an order against the current target keeps the prepared blow.
     isAttacking: (id: string, targetId?: string) =>
       orders.has(id) && (targetId === undefined || orders.get(id)?.targetId === targetId),
     getAttackSlot: (id: string) => slots.get(id)?.point,

@@ -9,10 +9,8 @@ import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
 import {
   allowedWeaponsForBuilding,
   canBuildingSpawn,
-  canReachTarget,
   canSpawnCombatFromBuilding,
   canSpawnWorkerFromBuilding,
-  combatDistance,
   findSpawnPosition,
   isEnemy,
   isFriendly,
@@ -20,6 +18,7 @@ import {
   producerCount,
   type CombatDiplomacy,
 } from '../game/combat/unitActions';
+import { createTargetSelector } from '../game/scenarios/targetSelection';
 import {
   getFactionRelation,
   type FactionRelation,
@@ -731,10 +730,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       ? entity.factionId === playerFactionId.value
       : entity.groupId === PLAYER_GROUP;
 
-  /**
-   * The cheapest fighter a standing building can both train and pay for, or nothing
-   * when its walls are all that is left of the army.
-   */
+  /** Cheapest fighter a standing building can both train and pay for. */
   const affordableWeapon = (
     building: Building,
     stock: ResourceStock | undefined,
@@ -784,9 +780,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       return;
     }
 
-    // Walls do not fight each other, so once every fighter has fallen the war rests on
-    // whoever can raise a new one: a living worker to earn the price, or a building
-    // whose treasury can pay it. With neither, nothing will ever die again.
+    // Walls do not fight: the war survives only by a worker who can earn a fighter
+    // or a building whose treasury can pay one.
     const warCanGoOn = (entity: Entity): boolean => entity.kind === 'unit' ||
       (entity.kind === 'building' && buildingCanFieldFighter(entity));
 
@@ -797,104 +792,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
-  /** Distance is measured wall to wall, not centre to centre. */
-  const closestTo = (unit: Unit, candidates: Entity[]): Entity | undefined => candidates
-    .slice()
-    .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second))[0];
-
-  const SIEGE_MEMORY = 4;
-  const SIEGE_CACHE_LIMIT = 400;
-  const siegeChecks = new Map<string, { until: number; ok: boolean }>();
-
-  /**
-   * Whether a fighter can be walked onto a camp: the dearest question the scenario AI
-   * asks. Routes start at a whole tile and only terrain, range and weapon decide the
-   * answer, so fighters of one kind standing in one tile share it.
-   */
-  const campIsAttackable = (unit: Unit, camp: Building, alive: Entity[]): boolean => {
-    const key = `${unit.movementType}:${unit.weapon}:${unit.attackRange}:` +
-      `${Math.round(unit.x)},${Math.round(unit.y)}>${camp.id}@${camp.x},${camp.y}`;
-    const known = siegeChecks.get(key);
-
-    if (known && known.until > scenarioTime.value) {
-      return known.ok;
-    }
-
-    if (siegeChecks.size > SIEGE_CACHE_LIMIT) {
-      siegeChecks.clear();
-    }
-
-    const ok = canReachTarget(unit, camp, alive);
-    siegeChecks.set(key, { ok, until: scenarioTime.value + SIEGE_MEMORY });
-    return ok;
-  };
-
-  /**
-   * Nearest enemy camp the fighter can really attack. Camps he cannot walk up to are
-   * stepped over instead of stared at: an army watching a camp across the river keeps
-   * the scenario running forever.
-   */
-  const nearestReachableCamp = (
-    unit: Unit,
-    camps: Building[],
-    alive: Entity[],
-  ): Building | undefined => camps
-    .filter((camp) => campIsAttackable(unit, camp, alive))
-    .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second))[0];
+  const selectTargets = createTargetSelector(() => playerFactionId.value);
 
   const assignAiScenarioTargets = () => {
-    const currentDiplomacy = diplomacy();
-    const aliveEntities = entities.value.filter(
-      (entity) => entity.hp > 0 && (entity.kind !== 'unit' || !entity.transportId),
-    );
-    const aliveUnits = aliveEntities.filter(
-      (entity): entity is Unit => entity.kind === 'unit',
-    );
-    const aliveBuildings = aliveEntities.filter(
-      (entity): entity is Building => entity.kind === 'building',
-    );
+    const orders = selectTargets(entities.value, diplomacy(), scenarioTime.value);
 
-    for (const unit of aliveUnits) {
-      if (
-        isWorker(unit) ||
-        unit.stance === 'hold' ||
-        unit.factionId === undefined ||
-        unit.factionId === playerFactionId.value
-      ) {
-        continue;
-      }
-
-      if (unit.activeCommand?.type === 'ATTACK' && unit.activeCommand.targetId) {
-        const currentTarget = aliveEntities.find(
-          (entity) => entity.id === unit.activeCommand?.targetId,
-        );
-        if (currentTarget && isEnemy(unit, currentTarget, currentDiplomacy)) {
-          continue;
-        }
-      }
-
-      // A rival the fighter cannot walk up to is no rival at all: such an order is
-      // given again on every pass forever, and the camps the army could take would
-      // wait untaken behind it.
-      const rivalUnit = closestTo(unit, aliveUnits.filter(
-        (other) => other.id !== unit.id &&
-          isEnemy(unit, other, currentDiplomacy) &&
-          canReachTarget(unit, other, aliveEntities),
-      ));
-
-      // Roads to camps are walked only once there is nobody left to fight: a hundred
-      // fighters cannot test every wall on the map every 0.8 seconds.
-      const rivalTarget = rivalUnit ?? nearestReachableCamp(unit, aliveBuildings.filter(
-        (building) => isEnemy(unit, building, currentDiplomacy),
-      ), aliveEntities);
-
-      if (rivalTarget) {
-        enqueue({
-          type: 'ATTACK_REQUESTED',
-          entityId: unit.id,
-          targetId: rivalTarget.id,
-        });
-      }
+    for (const order of orders) {
+      enqueue({ type: 'ATTACK_REQUESTED', ...order });
     }
   };
 
