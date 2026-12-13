@@ -6,6 +6,7 @@ import {
   canBuildingSpawn,
   isEnemy,
   isFriendly,
+  PRODUCER_LIMIT,
   spawnFromBuilding,
 } from '../../src/game/combat/unitActions';
 import type { FactionRelation } from '../../src/game/diplomacy/relations';
@@ -791,54 +792,132 @@ test('initial relations are editable in editor but locked during gameplay', () =
   assert.equal(factionById(2).name, 'Враг');
 });
 
+const addAll = (
+  enqueue: (event: GameEventPayload) => void,
+  items: Entity[],
+) => {
+  for (const entity of items) {
+    enqueue({ type: 'ENTITY_ADDED', entity });
+  }
+};
+
+const clearScene = (
+  state: () => GameState,
+  enqueue: (event: GameEventPayload) => void,
+  step: () => void,
+) => {
+  for (const entity of [...state().entities]) {
+    enqueue({ type: 'ENTITY_REMOVED', entityId: entity.id });
+  }
+  step();
+};
+
+const requireUnit = (
+  get: (id: string) => Entity | undefined,
+  id: string,
+): Unit => {
+  const entity = get(id);
+  assert.ok(entity && entity.kind === 'unit');
+  return entity;
+};
+
+const requireStock = (state: () => GameState, factionId: FactionId) => {
+  const stock = state().nationResourceStocks[factionId];
+  assert.ok(stock);
+  return stock;
+};
+
+const withGameLoop = (
+  ctx: ReturnType<typeof setup>,
+  run: (tick: (frames?: number, stepMs?: number) => void) => void,
+) => {
+  let frame: FrameRequestCallback = () => {};
+  const prevWindow = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancel = globalThis.cancelAnimationFrame;
+
+  Object.assign(globalThis, {
+    window: new EventTarget(),
+    requestAnimationFrame: (cb: FrameRequestCallback) => {
+      frame = cb;
+      return 1;
+    },
+    cancelAnimationFrame: () => {},
+  });
+
+  ctx.game.init();
+  ctx.store.commit('game/CLEAR_ENTITIES');
+  ctx.store.commit('game/CONFIGURE_RANDOM', () => 1);
+  let now = 1000;
+  const tick = (frames = 1, stepMs = 50) => {
+    for (let i = 0; i < frames; i++) {
+      now += stepMs;
+      frame(now);
+    }
+  };
+
+  try {
+    run(tick);
+  } finally {
+    ctx.game.destroy();
+    Object.assign(globalThis, {
+      window: prevWindow,
+      requestAnimationFrame: prevRaf,
+      cancelAnimationFrame: prevCancel,
+    });
+  }
+};
+
 test('automatic combat stays inactive before scenario start and during pause', () => {
-  const { store, game, enqueue, factionById, get } = setup();
+  const ctx = setup();
+  const { game, enqueue, factionById, get } = ctx;
+  const player = factionById(1);
+  const opponent = factionById(2);
+  const spearStats = {
+    weapon: 'spear' as const,
+    strength: 20,
+    attackSpeed: 1,
+    maxHealth: 100,
+    health: 100,
+  };
+
+  const u1 = assignFaction(createUnit(-6, -8, player.color, 'land', spearStats), player);
+  const u2 = assignFaction(createUnit(-5, -8, opponent.color, 'land', spearStats), opponent);
+
+  withGameLoop(ctx, (tick) => {
+    addAll(enqueue, [u1, u2]);
+    tick(30);
+    assert.equal(requireUnit(get, u1.id).hp, 100);
+    assert.equal(requireUnit(get, u2.id).hp, 100);
+
+    game.startScenario();
+    assert.equal(game.canCommand.value, true);
+    tick(30);
+    const hp1BeforePause = requireUnit(get, u1.id).hp;
+    const hp2BeforePause = requireUnit(get, u2.id).hp;
+    assert.ok(hp1BeforePause < 100);
+    assert.ok(hp2BeforePause < 100);
+
+    game.togglePause();
+    assert.equal(game.gameStatus.value, 'paused');
+    assert.equal(game.canCommand.value, false);
+    tick(30);
+    assert.equal(requireUnit(get, u1.id).hp, hp1BeforePause);
+    assert.equal(requireUnit(get, u2.id).hp, hp2BeforePause);
+  });
+});
+
+test('recruitment blocks factionless buildings and forged factionId requests', () => {
+  const { store, game, state, enqueue, step, factionById } = setup();
   const player = factionById(1);
   const opponent = factionById(2);
 
-  const u1 = assignFaction(createUnit(-6, -8, player.color, 'land', {
-    weapon: 'spear',
-    strength: 20,
-    attackSpeed: 1,
-    maxHealth: 100,
-    health: 100,
-  }), player);
-  const u2 = assignFaction(createUnit(-5, -8, opponent.color, 'land', {
-    weapon: 'spear',
-    strength: 20,
-    attackSpeed: 1,
-    maxHealth: 100,
-    health: 100,
-  }), opponent);
-
-  enqueue({ type: 'ENTITY_ADDED', entity: u1 });
-  enqueue({ type: 'ENTITY_ADDED', entity: u2 });
-
-  for (let i = 0; i < 30; i++) {
-    store.commit('game/PROCESS_FRAME', { deltaSeconds: 0.05, autoCombat: false });
-  }
-  assert.equal(get(u1.id)?.hp, 100);
-  assert.equal(get(u2.id)?.hp, 100);
-
-  game.startScenario();
-  assert.equal(game.canCommand.value, true);
-  for (let i = 0; i < 30; i++) {
-    store.commit('game/PROCESS_FRAME', { deltaSeconds: 0.05, autoCombat: true });
-  }
-  assert.ok(get(u1.id)!.hp < 100);
-  assert.ok(get(u2.id)!.hp < 100);
-
-  game.togglePause();
-  assert.equal(game.gameStatus.value, 'paused');
-  assert.equal(game.canCommand.value, false);
-});
-
-test('recruitment is blocked in foreign buildings without factionId', () => {
-  const { store, game, state, enqueue, step } = setup();
-  const foreignHouse = createBuilding(6, -10, buildingType('house'));
+  const ownHouse = assignFaction(createBuilding(-10, -10, buildingType('house')), player);
+  const enemyHouse = assignFaction(createBuilding(6, -10, buildingType('house')), opponent);
+  const foreignHouse = createBuilding(6, -6, buildingType('house'));
   foreignHouse.groupId = 'enemy';
 
-  enqueue({ type: 'ENTITY_ADDED', entity: foreignHouse });
+  addAll(enqueue, [ownHouse, enemyHouse, foreignHouse]);
   step();
   game.startScenario();
 
@@ -847,11 +926,44 @@ test('recruitment is blocked in foreign buildings without factionId', () => {
   assert.equal(game.spawnUnit(), false);
   assert.equal(game.spawnWorker(), false);
 
+  const playerWoodBefore = requireStock(state, player.id).wood;
   enqueue({ type: 'SPAWN_REQUESTED', buildingId: foreignHouse.id, weapon: 'spear' });
-  enqueue({ type: 'SPAWN_REQUESTED', buildingId: foreignHouse.id, role: 'worker' });
+  enqueue({
+    type: 'SPAWN_REQUESTED',
+    buildingId: foreignHouse.id,
+    weapon: 'spear',
+    factionId: player.id,
+  });
+  enqueue({
+    type: 'SPAWN_REQUESTED',
+    buildingId: enemyHouse.id,
+    weapon: 'spear',
+    factionId: player.id,
+  });
+  enqueue({
+    type: 'SPAWN_REQUESTED',
+    buildingId: ownHouse.id,
+    weapon: 'spear',
+    factionId: opponent.id,
+  });
   step();
 
   assert.equal(state().entities.filter((e) => e.kind === 'unit').length, 0);
+  assert.equal(requireStock(state, player.id).wood, playerWoodBefore);
+
+  // Passing opponent factionId for enemyHouse spawns only for opponent, never for player.
+  enqueue({
+    type: 'SPAWN_REQUESTED',
+    buildingId: enemyHouse.id,
+    weapon: 'spear',
+    factionId: opponent.id,
+  });
+  step();
+
+  const units = state().entities.filter((e): e is Unit => e.kind === 'unit');
+  assert.equal(units.length, 1);
+  assert.equal(units[0]?.factionId, opponent.id);
+  assert.equal(requireStock(state, player.id).wood, playerWoodBefore);
 });
 
 test('breaking alliance cancels movement toward allied boat and frees reserved seat', () => {
@@ -866,9 +978,7 @@ test('breaking alliance cancels movement toward allied boat and frees reserved s
   );
   const ownSailor = assignFaction(createUnit(0, -2, ally.color, 'land'), ally);
 
-  for (const entity of [boat, ...troops, ownSailor]) {
-    enqueue({ type: 'ENTITY_ADDED', entity });
-  }
+  addAll(enqueue, [boat, ...troops, ownSailor]);
   step();
 
   for (const unit of troops) {
@@ -877,7 +987,7 @@ test('breaking alliance cancels movement toward allied boat and frees reserved s
   step(5);
 
   for (const unit of troops) {
-    const current = get(unit.id) as Unit;
+    const current = requireUnit(get, unit.id);
     assert.equal(current.boardingTargetId, boat.id);
     assert.ok(current.path.length > 0);
   }
@@ -885,14 +995,14 @@ test('breaking alliance cancels movement toward allied boat and frees reserved s
   // Boat is full (4 reserved seats), so another friendly unit cannot reserve a seat yet.
   enqueue({ type: 'BOARD_REQUESTED', entityId: ownSailor.id, boatId: boat.id });
   step();
-  assert.equal((get(ownSailor.id) as Unit).boardingTargetId, undefined);
-  assert.equal((get(ownSailor.id) as Unit).transportId, undefined);
+  assert.equal(requireUnit(get, ownSailor.id).boardingTargetId, undefined);
+  assert.equal(requireUnit(get, ownSailor.id).transportId, undefined);
 
   // Break alliance: boarding targets and movement paths are cleared immediately.
   setRelation(player.id, ally.id, 'rival');
   step();
   const stoppedPositions = troops.map((unit) => {
-    const current = get(unit.id) as Unit;
+    const current = requireUnit(get, unit.id);
     assert.equal(current.boardingTargetId, undefined);
     assert.equal(current.path.length, 0);
     return { x: current.x, y: current.y };
@@ -900,25 +1010,34 @@ test('breaking alliance cancels movement toward allied boat and frees reserved s
 
   step(10);
   troops.forEach((unit, index) => {
-    const current = get(unit.id) as Unit;
-    assert.equal(current.x, stoppedPositions[index]!.x);
-    assert.equal(current.y, stoppedPositions[index]!.y);
+    const current = requireUnit(get, unit.id);
+    const stopped = stoppedPositions[index];
+    assert.ok(stopped);
+    assert.equal(current.x, stopped.x);
+    assert.equal(current.y, stopped.y);
   });
 
   // Freed seats allow the boat's own faction unit to board.
   enqueue({ type: 'BOARD_REQUESTED', entityId: ownSailor.id, boatId: boat.id });
   step(10);
-  assert.equal((get(ownSailor.id) as Unit).transportId, boat.id);
+  assert.equal(requireUnit(get, ownSailor.id).transportId, boat.id);
 });
 
 test('Shift-queued attack is skipped after diplomacy changes target to allied', () => {
-  const { store, game, state, enqueue, step, factionById, addFaction, get, setRelation } = setup();
+  const {
+    store,
+    game,
+    state,
+    enqueue,
+    step,
+    factionById,
+    addFaction,
+    get,
+    setRelation,
+  } = setup();
   const thirdId = addFaction();
   step();
-  for (const entity of [...state().entities]) {
-    enqueue({ type: 'ENTITY_REMOVED', entityId: entity.id });
-  }
-  step();
+  clearScene(state, enqueue, step);
 
   const player = factionById(1);
   const second = factionById(2);
@@ -942,9 +1061,7 @@ test('Shift-queued attack is skipped after diplomacy changes target to allied', 
     health: 40,
   }), third);
 
-  for (const entity of [knight, formerEnemy, remainingRival]) {
-    enqueue({ type: 'ENTITY_ADDED', entity });
-  }
+  addAll(enqueue, [knight, formerEnemy, remainingRival]);
   step();
 
   store.commit('game/SET_SELECTION', [knight.id]);
@@ -965,34 +1082,105 @@ test('Shift-queued attack is skipped after diplomacy changes target to allied', 
   assert.equal(get(remainingRival.id), undefined);
 });
 
-test('other nations recruit autonomously during gameplay using their own resources', () => {
-  const { game, state, enqueue, step, factionById } = setup();
+test('other nations recruit on timer and respect resources and producer limit', () => {
+  const ctx = setup();
+  const { store, game, state, enqueue, step, factionById } = ctx;
+  const player = factionById(1);
   const opponent = factionById(2);
+
+  const ownHouse = assignFaction(createBuilding(-10, -10, buildingType('house')), player);
   const enemyHouse = assignFaction(createBuilding(6, -10, buildingType('house')), opponent);
 
-  enqueue({ type: 'ENTITY_ADDED', entity: enemyHouse });
-  step();
+  withGameLoop(ctx, (tick) => {
+    store.replaceState({
+      game: {
+        ...state(),
+        nationResourceStocks: {
+          [player.id]: { wood: 200, stone: 100, ore: 100, gold: 100 },
+          [opponent.id]: { wood: 200, stone: 100, ore: 100, gold: 100 },
+        },
+      },
+    });
+    addAll(enqueue, [ownHouse, enemyHouse]);
+    tick();
 
-  const playerWoodBefore = state().nationResourceStocks[1]!.wood;
-  const enemyWoodBefore = state().nationResourceStocks[opponent.id]!.wood;
+    const playerWoodBefore = requireStock(state, player.id).wood;
+    const enemyWoodBefore = requireStock(state, opponent.id).wood;
 
-  // Before scenario starts, AI does not recruit.
-  game.recruitAiUnits();
-  step();
-  assert.equal(state().entities.filter((e) => e.kind === 'unit').length, 0);
+    // Before scenario starts, AI timer does not trigger recruitment.
+    tick(70, 100);
+    assert.equal(state().entities.filter((e) => e.kind === 'unit').length, 0);
 
-  // Once running, AI recruits from its own building and spends its own resources.
-  game.startScenario();
-  game.recruitAiUnits();
-  step();
+    // Once running, AI recruitment timer spawns a unit after the interval.
+    game.startScenario();
+    tick(65, 100);
 
-  const spawned = state().entities.filter(
-    (e): e is Unit => e.kind === 'unit' && e.factionId === opponent.id,
-  );
-  assert.equal(spawned.length, 1);
-  assert.equal(spawned[0]!.producerId, enemyHouse.id);
-  assert.equal(state().nationResourceStocks[1]!.wood, playerWoodBefore);
-  assert.ok(state().nationResourceStocks[opponent.id]!.wood < enemyWoodBefore);
+    const spawned = state().entities.filter(
+      (e): e is Unit => e.kind === 'unit' && e.factionId === opponent.id,
+    );
+    assert.equal(spawned.length, 1);
+    assert.equal(spawned[0]?.producerId, enemyHouse.id);
+    assert.equal(requireStock(state, player.id).wood, playerWoodBefore);
+    assert.ok(requireStock(state, opponent.id).wood < enemyWoodBefore);
+
+    // Without resources, neither AI nor direct spawn can recruit.
+    store.replaceState({
+      game: {
+        ...state(),
+        nationResourceStocks: {
+          ...state().nationResourceStocks,
+          [opponent.id]: { wood: 0, stone: 0, ore: 0, gold: 0 },
+        },
+      },
+    });
+    game.recruitAiUnits();
+    enqueue({
+      type: 'SPAWN_REQUESTED',
+      buildingId: enemyHouse.id,
+      weapon: 'spear',
+      factionId: opponent.id,
+    });
+    step();
+    assert.equal(
+      state().entities.filter((e) => e.kind === 'unit' && e.factionId === opponent.id).length,
+      1,
+    );
+
+    // Reaching PRODUCER_LIMIT blocks further recruitment even with abundant resources.
+    store.replaceState({
+      game: {
+        ...state(),
+        nationResourceStocks: {
+          ...state().nationResourceStocks,
+          [opponent.id]: { wood: 10000, stone: 10000, ore: 10000, gold: 10000 },
+        },
+      },
+    });
+    for (let i = 1; i < PRODUCER_LIMIT; i++) {
+      const unit = assignFaction(createUnit(-11 + (i % 10), 4 + Math.floor(i / 10), opponent.color),
+        opponent);
+      unit.producerId = enemyHouse.id;
+      enqueue({ type: 'ENTITY_ADDED', entity: unit });
+    }
+    step();
+    assert.equal(
+      state().entities.filter((e) => e.kind === 'unit' && e.producerId === enemyHouse.id).length,
+      PRODUCER_LIMIT,
+    );
+
+    game.recruitAiUnits();
+    enqueue({
+      type: 'SPAWN_REQUESTED',
+      buildingId: enemyHouse.id,
+      weapon: 'spear',
+      factionId: opponent.id,
+    });
+    step();
+    assert.equal(
+      state().entities.filter((e) => e.kind === 'unit' && e.producerId === enemyHouse.id).length,
+      PRODUCER_LIMIT,
+    );
+  });
 });
 
 test('character characteristics persist through JSON round-trip restoration', () => {

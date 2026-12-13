@@ -57,7 +57,11 @@ import { assignFaction, createAdditionalFaction, PLAYER_GROUP } from
   '../game/nations/factions';
 import { findFactionBase, findFactionUnit } from '../game/nations/placement';
 import type { FactionChanges, FactionId } from '../game/nations/types';
-import { createResourceSource, type ResourceSource } from '../game/resources/resources';
+import {
+  createResourceSource,
+  type ResourceSource,
+  type ResourceStock,
+} from '../game/resources/resources';
 
 export const useRtsGame = (random: () => number = Math.random, suppliedStore?: Store<any>) => {
   const store = suppliedStore ?? useStore();
@@ -212,6 +216,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const canCommand = computed(() => !isEditing.value &&
     (gameStatus.value === 'ready' || gameStatus.value === 'running'));
   const ordersBlocked = () => !canCommand.value;
+  const AI_RECRUIT_INTERVAL = 6;
   let scenarioAttackTimer = 0;
   let aiRecruitTimer = 0;
   const factionParticipantCount = computed(() => factions.value.length);
@@ -799,6 +804,21 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
+  const pickAiWeapon = (
+    building: Building,
+    stock: ResourceStock,
+  ): WeaponType | undefined => {
+    const weapons = allowedWeaponsForBuilding(building);
+    const preferred = defaultWeapon(
+      building.color,
+      building.spawnType === 'water',
+    );
+    const ordered = weapons.includes(preferred)
+      ? [preferred, ...weapons.filter(item => item !== preferred)]
+      : [...weapons];
+    return ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
+  };
+
   const recruitAiUnits = () => {
     if (isEditing.value || gameStatus.value !== 'running') return;
     const occupied = plannedEntities();
@@ -815,14 +835,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
           producerCount(entities.value, entity.id) < PRODUCER_LIMIT,
       );
       for (const building of buildings) {
-        const weapons = allowedWeaponsForBuilding(building);
-        const preferred = defaultWeapon(building.color, building.spawnType === 'water');
-        const ordered = weapons.includes(preferred)
-          ? [preferred, ...weapons.filter(item => item !== preferred)]
-          : [...weapons];
-        const weapon = ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
+        const weapon = pickAiWeapon(building, stock);
         if (!weapon) continue;
-        if (!findSpawnPosition(occupied, building, building.spawnType ?? 'land')) continue;
+        const terrain = building.spawnType ?? 'land';
+        if (!findSpawnPosition(occupied, building, terrain)) continue;
         enqueue({
           type: 'SPAWN_REQUESTED',
           buildingId: building.id,
@@ -852,7 +868,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         assignAiScenarioTargets();
       }
       aiRecruitTimer += deltaSeconds;
-      if (aiRecruitTimer >= 6) {
+      if (aiRecruitTimer >= AI_RECRUIT_INTERVAL) {
         aiRecruitTimer = 0;
         recruitAiUnits();
       }
