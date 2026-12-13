@@ -31,7 +31,9 @@ function setup(
   store.commit('game/CONFIGURE_RANDOM', () => 1);
   const gameState = (store.state as { game: GameState }).game;
   for (const stock of Object.values(gameState.nationResourceStocks)) {
-    if (stock) Object.assign(stock, { wood: 0, stone: 0, ore: 0, gold: 0 });
+    if (stock) {
+      Object.assign(stock, { wood: 0, stone: 0, ore: 0, gold: 0 });
+    }
   }
 
   const state = () =>

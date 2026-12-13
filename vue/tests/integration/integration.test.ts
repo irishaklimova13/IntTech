@@ -17,9 +17,12 @@ function setup(entities: Entity[]) {
   const store = createStore({ modules: { game: gameModule } });
   store.commit('game/CONFIGURE_RANDOM', () => 1);
   const gameState = (store.state as { game: GameState }).game;
-  Object.assign(gameState.nationResourceStocks[gameState.playerFactionId]!,
-    { wood: 10000, stone: 10000, ore: 10000, gold: 10000 });
-  entities.forEach(entity => { entity.factionId ??= gameState.playerFactionId; });
+  Object.assign(gameState.nationResourceStocks[gameState.playerFactionId]!, {
+    wood: 10000, stone: 10000, ore: 10000, gold: 10000,
+  });
+  entities.forEach(entity => {
+    entity.factionId ??= gameState.playerFactionId;
+  });
 
   const state = () => (store.state as { game: GameState }).game;
   const event = (payload: GameEventPayload) =>
