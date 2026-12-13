@@ -58,6 +58,7 @@ interface FrameResources {
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
   diplomacy?: CombatDiplomacy;
+  autoCombat?: boolean;
 }
 
 type Combat = ReturnType<typeof createUnitActions>;
@@ -1234,7 +1235,7 @@ export const advanceFrame = (
 
   // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
-  combat?.tick(dt);
+  combat?.tick(dt, resources?.autoCombat ?? true);
   if (resources) {
     updateGathering(
       entities,

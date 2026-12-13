@@ -377,7 +377,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   let lastTime = 0;
   let initialized = false;
   const enqueue = (event: GameEventPayload) => store.dispatch('game/enqueueEvent', event);
-  const processFrame = (deltaSeconds: number) => store.dispatch('game/processFrame', deltaSeconds);
+  const processFrame = (deltaSeconds: number) => store.dispatch('game/processFrame', {
+    deltaSeconds,
+    autoCombat: gameStatus.value === 'running',
+  });
   const screenToIso = (sx: number, sy: number): Vec2 => ({
     x: cameraX.value + (sx - viewportW.value / 2) / zoom.value,
     y: cameraY.value + (sy - viewportH.value / 2) / zoom.value,

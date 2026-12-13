@@ -670,7 +670,7 @@ export function createUnitActions(
     }
   };
 
-  const scanIdleTargets = () => {
+  const scanIdleTargets = (autoCombat = true) => {
     for (const unit of entities) {
       if (
         unit.kind !== 'unit' ||
@@ -681,6 +681,7 @@ export function createUnitActions(
         (medicines.get(unit.id)?.drinking ?? 0) > 0 ||
         peaceful.has(unit.id) ||
         (disengaged.get(unit.id) ?? 0) > 0 ||
+        (!autoCombat && !marches.has(unit.id)) ||
         (unit.path.length > 0 && !marches.has(unit.id))
       ) {
         continue;
@@ -702,7 +703,9 @@ export function createUnitActions(
 
       for (const enemy of enemies) {
         if (inRange(unit, enemy) || approach(unit, enemy).length > 0) {
-          begin(unit, enemy, true);
+          if (begin(unit, enemy, true) && marches.has(unit.id)) {
+            defend(enemy, unit);
+          }
           break;
         }
         ignored.set(`${unit.id}:${enemy.id}`, clock + IGNORE_DURATION);
@@ -858,7 +861,7 @@ export function createUnitActions(
     }
   };
 
-  const tick = (dt: number) => {
+  const tick = (dt: number, autoCombat = true) => {
     clock += dt;
     scanIn -= dt;
 
@@ -869,7 +872,7 @@ export function createUnitActions(
 
     if (scanIn <= 0) {
       scanIn = AGGRO_SCAN_INTERVAL;
-      scanIdleTargets();
+      scanIdleTargets(autoCombat);
     }
 
     const impacts = processAttackOrders(dt);
