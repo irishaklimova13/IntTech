@@ -14,6 +14,7 @@ import {
 } from '../map/terrain';
 
 import {
+  isWorker,
   movementSpeed,
   restoreEntityCharacteristics,
   type Building,
@@ -46,7 +47,6 @@ import {
 
 import { findPath } from '../movement/pathfinding';
 import { updateUnitPose } from '../presentation/unitPresentation';
-import { isWorker } from '../entities/entities';
 import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
 import type { ResourceSource, NationResourceStocks } from '../resources/resources';
 import type { FactionId } from '../nations/types';
@@ -82,29 +82,32 @@ const DETOUR_ANGLES = [
   Math.PI * 0.65,
 ];
 
-const findUnit = (entities: Entity[], id: string) =>
-  entities.find(
+const findUnit = (entities: Entity[], id: string) => {
+  return entities.find(
     (entity): entity is Unit =>
       entity.kind === 'unit' && entity.id === id,
   );
+};
 
-const findBuilding = (entities: Entity[], id: string) =>
-  entities.find(
+const findBuilding = (entities: Entity[], id: string) => {
+  return entities.find(
     (entity): entity is Building =>
       entity.kind === 'building' && entity.id === id,
   );
+};
 
 const isNearBuilding = (
   x: number,
   y: number,
   entities: Entity[],
-): boolean =>
-  entities.some(
+): boolean => {
+  return entities.some(
     (entity) =>
       entity.kind === 'building' &&
       distanceFromBuildingFootprint(x, y, entity) <
         UNIT_SEPARATION - EPSILON,
   );
+};
 
 const isBlockedFor = (
   entities: Entity[],
@@ -126,8 +129,8 @@ const findUnitPath = (
   unit: Unit,
   target: Position,
   entities: Entity[],
-) =>
-  findPath(
+) => {
+  return findPath(
     unit.x,
     unit.y,
     target.x,
@@ -167,6 +170,7 @@ const findUnitPath = (
       );
     },
   );
+};
 
 const executeCombatCommand = (
   unit: Unit,
@@ -227,15 +231,15 @@ const startNextQueuedCommand = (
   entities: Entity[],
   combat?: Combat,
 ): void => {
+  const supportedCommands = [
+    'MOVE',
+    'ATTACK_MOVE',
+    'ATTACK',
+    'HEAL',
+  ];
+
   while (!unit.activeCommand && unit.commandsQueue.length > 0) {
     const nextCommand = unit.commandsQueue.shift()!;
-
-    const supportedCommands = [
-      'MOVE',
-      'ATTACK_MOVE',
-      'ATTACK',
-      'HEAL',
-    ];
 
     if (supportedCommands.includes(nextCommand.type)) {
       startMoveCommand(
@@ -423,8 +427,8 @@ const isRallyPositionOccupied = (
   unit: Unit,
   x: number,
   y: number,
-): boolean =>
-  entities.some((entity) => {
+): boolean => {
+  return entities.some((entity) => {
     if (entity.id === unit.id) {
       return false;
     }
@@ -459,6 +463,7 @@ const isRallyPositionOccupied = (
       ) < 0.85
     );
   });
+};
 
 const isAllowedSpawnBuilding = (
   building: Building,
@@ -745,7 +750,9 @@ const applyEvents = (
           const index = resources.sources.findIndex(
             (source) => source.id === event.resourceId,
           );
-          if (index !== -1) resources.sources.splice(index, 1);
+          if (index !== -1) {
+            resources.sources.splice(index, 1);
+          }
         }
         break;
       }
@@ -1169,8 +1176,8 @@ const advanceMovement = (
   }
 };
 
-const cloneFrameEntity = (entity: Entity): Entity =>
-  restoreEntityCharacteristics({
+const cloneFrameEntity = (entity: Entity): Entity => {
+  return restoreEntityCharacteristics({
     ...entity,
 
     ...(
@@ -1202,6 +1209,7 @@ const cloneFrameEntity = (entity: Entity): Entity =>
       ? { ...entity.activeCommand }
       : null,
   });
+};
 
 export const advanceFrame = (
   currentEntities: Entity[],
@@ -1229,7 +1237,12 @@ export const advanceFrame = (
   combat?.tick(dt);
   if (resources) {
     updateGathering(
-      entities, resources.sources, resources.stocks, dt, findUnitPath, resources.factionIds,
+      entities,
+      resources.sources,
+      resources.stocks,
+      dt,
+      findUnitPath,
+      resources.factionIds,
     );
   }
   advanceMovement(entities, dt, combat);

@@ -207,11 +207,13 @@ export function createUnitActions(
   let clock = 0;
   let scanIn = 0;
 
-  const hostile = (first: Entity, second: Entity) =>
-    isEnemy(first, second, diplomacy);
+  const hostile = (first: Entity, second: Entity) => {
+    return isEnemy(first, second, diplomacy);
+  };
 
-  const friendly = (first: Entity, second: Entity) =>
-    isFriendly(first, second, diplomacy);
+  const friendly = (first: Entity, second: Entity) => {
+    return isFriendly(first, second, diplomacy);
+  };
 
   const medicine = (unit: Unit): MedicineState => {
     let state = medicines.get(unit.id);
@@ -228,25 +230,27 @@ export function createUnitActions(
     return state;
   };
 
-  const effect = (id: string): UnitEffects =>
-    effects[id] ?? (effects[id] = {
-      hit: 0,
-      rest: 0,
-      smoke: 0,
-      strike: 0,
-      ultimate: 0,
-      facingLeft: false,
-      healing: 0,
-      engaged: false,
-    });
+  const effect = (id: string): UnitEffects => {
+    return effects[id] ?? (effects[id] = {
+        hit: 0,
+        rest: 0,
+        smoke: 0,
+        strike: 0,
+        ultimate: 0,
+        facingLeft: false,
+        healing: 0,
+        engaged: false,
+      });
+  };
 
-  const isTileBlocked = (unit: Unit, x: number, y: number): boolean =>
-    !canTraverseTerrain(x, y, unit.movementType) ||
-    entities.some(
-      (entity) =>
-        entity.kind === 'building' &&
-        distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
-    );
+  const isTileBlocked = (unit: Unit, x: number, y: number): boolean => {
+    return !canTraverseTerrain(x, y, unit.movementType) ||
+      entities.some(
+        (entity) =>
+          entity.kind === 'building' &&
+          distanceFromBuildingFootprint(x, y, entity) < BUILDING_CLEARANCE - EPSILON,
+      );
+  };
 
   const hasClearShot = (unit: Unit, target: Entity): boolean => {
     if (!rangedWeapon(unit.weapon)) {
@@ -273,31 +277,33 @@ export function createUnitActions(
     return true;
   };
 
-  const inRange = (unit: Unit, target: Entity): boolean =>
-    combatDistance(unit, target) <= (unit.attackRange ?? DEFAULT_ATTACK_RANGE) &&
-    hasClearShot(unit, target);
+  const inRange = (unit: Unit, target: Entity): boolean => {
+    return combatDistance(unit, target) <= (unit.attackRange ?? DEFAULT_ATTACK_RANGE) &&
+      hasClearShot(unit, target);
+  };
 
-  const isApproachSlotFree = (unit: Unit, target: Entity, point: Point): boolean =>
-    canTraverseTerrain(point.x, point.y, unit.movementType) &&
-    !entities.some(
-      (entity) =>
-        entity.kind === 'building' &&
-        distanceFromBuildingFootprint(point.x, point.y, entity) < BUILDING_CLEARANCE,
-    ) &&
-    inRange({ ...unit, ...point }, target) &&
-    !entities.some(
-      (entity) =>
-        entity.kind === 'unit' &&
-        !entity.transportId &&
-        entity.id !== unit.id &&
-        entity.hp > 0 &&
-        Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_CLEARANCE,
-    ) &&
-    ![...slots].some(
-      ([id, slot]) =>
-        id !== unit.id &&
-        Math.hypot(slot.point.x - point.x, slot.point.y - point.y) < UNIT_CLEARANCE,
-    );
+  const isApproachSlotFree = (unit: Unit, target: Entity, point: Point): boolean => {
+    return canTraverseTerrain(point.x, point.y, unit.movementType) &&
+      !entities.some(
+        (entity) =>
+          entity.kind === 'building' &&
+          distanceFromBuildingFootprint(point.x, point.y, entity) < BUILDING_CLEARANCE,
+      ) &&
+      inRange({ ...unit, ...point }, target) &&
+      !entities.some(
+        (entity) =>
+          entity.kind === 'unit' &&
+          !entity.transportId &&
+          entity.id !== unit.id &&
+          entity.hp > 0 &&
+          Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_CLEARANCE,
+      ) &&
+      ![...slots].some(
+        ([id, slot]) =>
+          id !== unit.id &&
+          Math.hypot(slot.point.x - point.x, slot.point.y - point.y) < UNIT_CLEARANCE,
+      );
+  };
 
   const approach = (unit: Unit, target: Entity, reserve = false): Point[] => {
     const candidates = buildApproachCandidates(unit, target).sort(
@@ -317,8 +323,12 @@ export function createUnitActions(
       }
 
       const path = findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
-        if (x === Math.round(point.x) && y === Math.round(point.y)) return false;
-        if (x === Math.round(unit.x) && y === Math.round(unit.y)) return false;
+        if (x === Math.round(point.x) && y === Math.round(point.y)) {
+          return false;
+        }
+        if (x === Math.round(unit.x) && y === Math.round(unit.y)) {
+          return false;
+        }
         return isTileBlocked(unit, x, y);
       });
 
@@ -340,18 +350,20 @@ export function createUnitActions(
     slots.delete(unit.id);
     orders.delete(unit.id);
     unit.path = [];
-    effect(unit.id).strike = 0;
-    effect(unit.id).rest = rest ? REST_DURATION : 0;
+    const unitEffects = effect(unit.id);
+    unitEffects.strike = 0;
+    unitEffects.rest = rest ? REST_DURATION : 0;
 
     if (rest && unit.hp < unit.maxHp) {
-      medicine(unit).pending = true;
-      medicine(unit).safe = 0;
+      const medicineState = medicine(unit);
+      medicineState.pending = true;
+      medicineState.safe = 0;
     }
 
     const goal = marches.get(unit.id);
     if (resume && goal) {
       unit.path = findPath(unit.x, unit.y, goal.x, goal.y, (x, y) => isTileBlocked(unit, x, y));
-      effect(unit.id).rest = 0;
+      unitEffects.rest = 0;
       if (!unit.path.length) {
         marches.delete(unit.id);
       }
@@ -360,8 +372,9 @@ export function createUnitActions(
 
   // A move order always wins over automatic retaliation, including during a swing.
   const cancel = (unit: Unit) => {
-    medicine(unit).drinking = 0;
-    medicine(unit).pending = false;
+    const medicineState = medicine(unit);
+    medicineState.drinking = 0;
+    medicineState.pending = false;
     effect(unit.id).healing = 0;
     marches.delete(unit.id);
     peaceful.delete(unit.id);
@@ -369,13 +382,14 @@ export function createUnitActions(
     disengaged.set(unit.id, DISENGAGE_DURATION);
   };
 
-  const canEngage = (unit: Unit, target: Entity): boolean =>
-    !isWorker(unit) &&
-    !unit.transportId &&
-    !(target.kind === 'unit' && target.transportId) &&
-    unit.hp > 0 &&
-    target.hp > 0 &&
-    hostile(unit, target);
+  const canEngage = (unit: Unit, target: Entity): boolean => {
+    return !isWorker(unit) &&
+      !unit.transportId &&
+      !(target.kind === 'unit' && target.transportId) &&
+      unit.hp > 0 &&
+      target.hp > 0 &&
+      hostile(unit, target);
+  };
 
   const begin = (unit: Unit, target: Entity, defensive: boolean): boolean => {
     if (!canEngage(unit, target)) {
@@ -390,8 +404,9 @@ export function createUnitActions(
       return true;
     }
 
-    medicine(unit).drinking = 0;
-    medicine(unit).pending = false;
+    const medicineState = medicine(unit);
+    medicineState.drinking = 0;
+    medicineState.pending = false;
     effect(unit.id).healing = 0;
     finish(unit, false, false);
     orders.set(unit.id, {
@@ -515,15 +530,16 @@ export function createUnitActions(
     return true;
   };
 
-  const enemiesNearby = (unit: Unit): boolean =>
-    entities.some(
-      (entity) =>
-        entity.kind === 'unit' &&
-        !entity.transportId &&
-        entity.hp > 0 &&
-        hostile(unit, entity) &&
-        combatDistance(unit, entity) <= AGGRO_RANGE,
-    );
+  const enemiesNearby = (unit: Unit): boolean => {
+    return entities.some(
+        (entity) =>
+          entity.kind === 'unit' &&
+          !entity.transportId &&
+          entity.hp > 0 &&
+          hostile(unit, entity) &&
+          combatDistance(unit, entity) <= AGGRO_RANGE,
+      );
+  };
 
   const heal = (unit: Unit): boolean => {
     const state = medicine(unit);
@@ -885,13 +901,20 @@ export function createUnitActions(
     setDiplomacy: (next?: CombatDiplomacy) => {
       diplomacy = next;
     },
-    isBusy: (id: string) =>
-      orders.has(id) ||
-      marches.has(id) ||
-      (medicines.get(id)?.drinking ?? 0) > 0,
+    isBusy: (id: string) => {
+      return (
+        orders.has(id) ||
+        marches.has(id) ||
+        (medicines.get(id)?.drinking ?? 0) > 0
+      );
+    },
     tick,
     effect,
-    isAttacking: (id: string) => orders.has(id),
-    getAttackSlot: (id: string) => slots.get(id)?.point,
+    isAttacking: (id: string) => {
+      return orders.has(id);
+    },
+    getAttackSlot: (id: string) => {
+      return slots.get(id)?.point;
+    },
   };
 }
