@@ -6,6 +6,7 @@ import { createStore } from 'vuex';
 import game from '../../src/store/game';
 import { createMap } from '../../src/game/map/mapModel';
 import { createUnit } from '../../src/game/entities/entities';
+import { STARTING_RESOURCES } from '../../src/game/resources/costs';
 
 import {
   getActiveMap,
@@ -171,7 +172,7 @@ test('editor adds a faction without spawning a base', () => {
   assert.equal(store.state.game.factions.length, 3);
   assert.equal(store.state.game.events.length, 0);
   assert.equal(store.state.game.entities.length, 0);
-  assert.equal(store.state.game.nationResourceStocks[3]?.wood, 0);
+  assert.deepEqual(store.state.game.nationResourceStocks[3], STARTING_RESOURCES);
 });
 
 test('editor updates resources and rejects fractional coordinates', () => {
@@ -194,5 +195,5 @@ test('editor changes initial stocks and rejects negative values', () => {
   store.commit('game/EDITOR_STOCK', { id: 1, type: 'gold', amount: 200 });
   store.commit('game/EDITOR_STOCK', { id: 1, type: 'gold', amount: -1 });
   assert.equal(store.state.game.nationResourceStocks[1]?.gold, 200);
-  assert.equal(store.state.game.nationResourceStocks[2]?.gold, 0);
+  assert.equal(store.state.game.nationResourceStocks[2]?.gold, STARTING_RESOURCES.gold);
 });
