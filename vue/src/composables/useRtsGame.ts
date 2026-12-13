@@ -236,7 +236,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     entities.value.find((entity): entity is Building =>
       entity.kind === 'building' && entity.isSelected));
   const isOwnBuilding = (building: Building): boolean =>
-    building.factionId === undefined || building.factionId === playerFactionId.value;
+    building.factionId !== undefined && building.factionId === playerFactionId.value;
   const canControlSelectedBuilding = computed(() => Boolean(
     selectedBuilding.value &&
     selectedBuilding.value.hp > 0 &&

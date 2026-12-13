@@ -471,7 +471,7 @@ const isAllowedSpawnBuilding = (
   resources?: FrameResources,
 ): boolean => {
   if (building.factionId === undefined) {
-    return true;
+    return false;
   }
 
   if (
@@ -651,6 +651,7 @@ const handleAttackOrHealRequest = (
   }
 
   if (event.type === 'ATTACK_REQUESTED') {
+    delete unit.boardingTargetId;
     unit.commandsQueue = [];
     combat.cancel(unit);
   }
@@ -853,6 +854,7 @@ const applyEvents = (
         }
 
         if (unit && combat) {
+          delete unit.boardingTargetId;
           combat.hold(unit);
           unit.commandsQueue = [];
           unit.activeCommand = null;

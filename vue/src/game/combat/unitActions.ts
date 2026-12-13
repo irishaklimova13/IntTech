@@ -449,14 +449,11 @@ export function createUnitActions(
   };
 
   const attack = (unit: Unit, target: Entity): boolean => {
-    if (isWorker(unit)) {
+    if (isWorker(unit) || !canEngage(unit, target)) {
       return false;
     }
 
     unit.stance = 'defensive';
-    if (!canEngage(unit, target)) {
-      return false;
-    }
 
     marches.delete(unit.id);
     peaceful.delete(unit.id);
