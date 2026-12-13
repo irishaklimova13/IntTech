@@ -1,3 +1,8 @@
+import {
+  BUILDING_COSTS,
+  UNIT_COSTS,
+  missingCost,
+} from '../game/resources/costs';
 import { computed, ref } from 'vue';
 import { useStore, type Store } from 'vuex';
 import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
@@ -21,8 +26,12 @@ import {
 } from '../game/diplomacy/relations';
 import {
   createBuilding,
+  createUnit,
+  createWorker,
+  type ResourceType,
   isWorker,
   type Entity,
+  type TerrainType,
   type Unit,
   type Building,
   type BuildingType,
@@ -32,11 +41,15 @@ import {
   canTraverseTerrain,
   getTerrainAt,
   isInsideMap,
-  MAP_RADIUS,
+  getMapBounds,
+  createDefaultMap,
+  setActiveMap,
 } from '../game/map/terrain';
+import { createMap, isValidSectionCount } from '../game/map/mapModel';
 import type { GameState, GameEventPayload } from '../store/game';
 import {
   buildingOccupiesTile,
+  getBuildingType,
   distanceFromBuildingFootprint,
 } from '../game/entities/buildings';
 import { passengersOf, BOAT_CAPACITY } from '../game/movement/transports';
@@ -46,7 +59,7 @@ import { assignFaction, createAdditionalFaction, PLAYER_GROUP } from
   '../game/nations/factions';
 import { findFactionBase, findFactionUnit } from '../game/nations/placement';
 import type { FactionChanges, FactionId } from '../game/nations/types';
-import type { ResourceSource } from '../game/resources/resources';
+import { createResourceSource, type ResourceSource } from '../game/resources/resources';
 
 export const useRtsGame = (random: () => number = Math.random, suppliedStore?: Store<any>) => {
   const store = suppliedStore ?? useStore();
@@ -68,18 +81,138 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const getRelation = (first: FactionId, second: FactionId): FactionRelation | undefined =>
     getFactionRelation(factionRelations.value, factions.value, first, second);
   const gameStatus = ref<GameStatus>('ready');
+  const isEditing = ref(false);
+  const terrainBrush = ref<TerrainType>('land');
+  type EditorTool = 'terrain' | 'unit' | 'building' | 'resource' | 'remove' | 'move' | 'edit';
+  const editorTool = ref<EditorTool>('terrain');
+  const editorFaction = ref<FactionId>(1);
+  const editorUnit = ref<'worker' | 'spear' | 'bow' | 'harpoon'>('spear');
+  const editorBuilding = ref('house');
+  const editorResource = ref<ResourceType>('wood');
+  const editorAmount = ref(100);
+  const editorMessage = ref('');
+  const editorSelection = ref<string | null>(null);
+  let resourceSequence = 0;
+  const editorStock = (type: ResourceType, amount: number) => {
+    if (!isEditing.value) return;
+    store.commit('game/EDITOR_STOCK', { id: editorFaction.value, type, amount });
+  };
+  const editorAddFaction = () => {
+    if (!isEditing.value) return;
+    const faction = createAdditionalFaction(gameState.value.nextFactionId);
+    store.commit('game/ADD_FACTION', { faction, base: [] });
+    editorFaction.value = faction.id;
+  };
+  const editorUpdateFaction = (changes: FactionChanges) => {
+    if (!isEditing.value) return;
+    store.commit('game/UPDATE_FACTION', { id: editorFaction.value, changes });
+  };
+  const editorSelectedEntity = computed(() =>
+    entities.value.find(item => item.id === editorSelection.value));
+  const editorSelectedResource = computed(() =>
+    resourceSources.value.find(item => item.id === editorSelection.value));
+  const editorUpdateEntity = (health: number) => {
+    const entity = editorSelectedEntity.value;
+    const faction = factions.value.find(item => item.id === editorFaction.value);
+    if (!isEditing.value || !entity || !faction) return;
+    if (!Number.isFinite(health) || health <= 0 || health > entity.maxHealth) {
+      editorMessage.value = 'Недопустимое здоровье.';
+      return;
+    }
+    const candidate = { ...entity, health, hp: health, color: faction.color };
+    store.commit('game/EDITOR_ENTITY', assignFaction(candidate, faction));
+  };
+  const editorUpdateResource = (amount: number) => {
+    const source = editorSelectedResource.value;
+    if (!isEditing.value || !source) return;
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      editorMessage.value = 'Введите положительное целое число.';
+      return;
+    }
+    store.commit('game/EDITOR_RESOURCE', { ...source, amount });
+  };
+  const paintTerrain = (x: number, y: number) => {
+    if (!isEditing.value || !isInsideMap(x, y)) return;
+    const entity = entities.value.find(item => item.kind === 'building'
+      ? buildingOccupiesTile(item, x, y) : Math.round(item.x) === x && Math.round(item.y) === y);
+    const resource = resourceSources.value.find(item => item.x === x && item.y === y);
+    const tool = editorTool.value;
+    editorMessage.value = '';
+    if (tool === 'terrain') {
+      if (entity || resource) editorMessage.value = 'Клетка занята.';
+      else store.commit('game/PAINT_TERRAIN', { x, y, terrain: terrainBrush.value });
+      return;
+    }
+    if (tool === 'edit') {
+      editorSelection.value = (entity ?? resource)?.id ?? null;
+      if (entity?.factionId !== undefined) editorFaction.value = entity.factionId;
+      return;
+    }
+    if (tool === 'remove') {
+      if (entity || resource) store.commit('game/EDITOR_REMOVE', (entity ?? resource)!.id);
+      editorSelection.value = null;
+      return;
+    }
+    if (tool === 'move') {
+      const id = editorSelection.value;
+      if (!id) {
+        editorSelection.value = (entity ?? resource)?.id ?? null;
+        editorMessage.value = 'Выберите новое место.';
+        return;
+      }
+      const old = entities.value.find(item => item.id === id);
+      const source = resourceSources.value.find(item => item.id === id);
+      if (old) store.commit('game/EDITOR_ENTITY', { ...old, x, y });
+      if (source) store.commit('game/EDITOR_RESOURCE', { ...source, x, y });
+      const moved = [...entities.value, ...resourceSources.value].find(item => item.id === id);
+      if (moved?.x === x && moved.y === y) editorSelection.value = null;
+      else editorMessage.value = 'Перемещение невозможно.';
+      return;
+    }
+    if (entity || resource) { editorMessage.value = 'Клетка занята.'; return; }
+    if (tool === 'resource') {
+      const id = `editor_resource_${++resourceSequence}`;
+      const source = createResourceSource(id, editorResource.value, x, y, editorAmount.value);
+      store.commit('game/EDITOR_RESOURCE', source);
+      if (!resourceSources.value.some(item => item.id === id)) {
+        editorMessage.value = 'Источник не размещён.';
+      }
+      return;
+    }
+    const faction = factions.value.find(item => item.id === editorFaction.value);
+    if (!faction) return;
+    let candidate: Entity;
+    if (tool === 'building') {
+      const type = getBuildingType(editorBuilding.value);
+      if (!type) return;
+      candidate = createBuilding(x, y, type);
+    } else {
+      const kind = editorUnit.value;
+      candidate = kind === 'worker' ? createWorker(x, y, faction.color)
+        : createUnit(x, y, faction.color, kind === 'harpoon' ? 'water' : 'land', { weapon: kind });
+    }
+    candidate.color = faction.color;
+    store.commit('game/EDITOR_ENTITY', assignFaction(candidate, faction));
+    if (!entities.value.some(item => item.id === candidate.id)) {
+      editorMessage.value = 'Размещение невозможно: проверьте местность и свободное место.';
+    }
+  };
+  const isCustomScene = ref(false);
+  let sceneInitialized = false;
   const scenarioTime = ref(0);
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
   const factionPlacementMessage = ref('');
   const isGameOver = computed(() => gameStatus.value === 'won' ||
     gameStatus.value === 'lost');
-  const canSpawnFactionUnits = computed(() => gameStatus.value === 'ready');
-  const canConfigureRelations = computed(() => gameStatus.value === 'ready');
+  const canSpawnFactionUnits = computed(() =>
+    !isEditing.value && gameStatus.value === 'ready');
+  const canConfigureRelations = computed(() =>
+    gameStatus.value === 'ready');
   // Gameplay orders are accepted only while a scene is actually simulated: the
   // editor scene ('ready') and a running scenario. A pause must not buffer a
   // burst of orders that would fire all at once on resume.
-  const canCommand = computed(() => gameStatus.value === 'ready' ||
-    gameStatus.value === 'running');
+  const canCommand = computed(() => !isEditing.value &&
+    (gameStatus.value === 'ready' || gameStatus.value === 'running'));
   const ordersBlocked = () => !canCommand.value;
   let scenarioAttackTimer = 0;
   const factionParticipantCount = computed(() => factions.value.length);
@@ -281,8 +414,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const resetCamera = () => {
-    cameraX.value = 0;
-    cameraY.value = 0;
+    const bounds = gameState.value.map.bounds;
+    const center = worldToIso(
+      (bounds.minX + bounds.maxX) / 2,
+      (bounds.minY + bounds.maxY) / 2,
+    );
+    cameraX.value = center.x;
+    cameraY.value = center.y;
     zoom.value = 1;
   };
 
@@ -396,15 +534,30 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const anchorX = Math.round(x);
     const anchorY = Math.round(y);
     if (ordersBlocked()) return null;
-    if (!canPlaceBuilding(type, anchorX, anchorY)) return null;
+    if (!canPlaceBuilding(type, anchorX, anchorY)) {
+      spawnMessage.value = 'Нельзя построить здание в этом месте.';
+      return null;
+    }
+    const missing = missingCost(
+      nationResourceStocks.value[playerFactionId.value],
+      BUILDING_COSTS[type.id] ?? {},
+    );
+    if (missing) {
+      spawnMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return null;
+    }
+    spawnMessage.value = '';
     const building = createBuilding(anchorX, anchorY, type);
     // A building the player raised belongs to the player: without a faction it
     // would count as its own group and the scenario could never be decided.
     const owner = factions.value.find(
       (faction) => faction.id === playerFactionId.value,
     );
-    enqueue({ type: 'ENTITY_ADDED',
-      entity: owner ? assignFaction(building, owner) : building });
+    enqueue({
+      type: 'ENTITY_ADDED',
+      purchase: true,
+      entity: owner ? assignFaction(building, owner) : building,
+    });
     return building;
   };
 
@@ -414,9 +567,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     entities.value.some((entity) =>
       entity.kind === 'building' && distanceFromBuildingFootprint(x, y, entity) < 0.8);
   const createGroupDestinationCandidates = (target: Vec2): Vec2[] => {
+    const bounds = getMapBounds();
     const searchCenter = {
-      x: Math.max(-MAP_RADIUS, Math.min(MAP_RADIUS, target.x)),
-      y: Math.max(-MAP_RADIUS, Math.min(MAP_RADIUS, target.y)),
+      x: Math.max(bounds.minX, Math.min(bounds.maxX, target.x)),
+      y: Math.max(bounds.minY, Math.min(bounds.maxY, target.y)),
     };
     const candidates: Vec2[] = [];
     const seenTiles = new Set<string>();
@@ -487,8 +641,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const hit = getEntityAt(sx, sy);
     const resource = getResourceAt(sx, sy);
     if (!hit && resource && !aggressive) {
-      const workers = entities.value.filter(unit =>
-        isWorker(unit) && unit.isSelected && !unit.transportId && unit.health > 0);
+      const workers = selectedUnits.value.filter(unit =>
+        isWorker(unit) && !unit.transportId && unit.health > 0);
       if (workers.length) {
         workers.forEach(unit => enqueue({
           type: 'GATHER_REQUESTED',
@@ -531,15 +685,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       }
     }
     const target = screenToWorld(sx, sy);
-    const selectedUnits = entities.value.filter((entity): entity is Unit =>
-      entity.kind === 'unit' &&
-      !entity.transportId &&
-      entity.isSelected);
+    const movingUnits = selectedUnits.value.filter(unit => !unit.transportId);
     const selectedBuildings = entities.value.filter((entity): entity is Building =>
       entity.kind === 'building' &&
       entity.isSelected);
-    const unitDestinations = findGroupDestinations(target, selectedUnits);
-    selectedUnits.forEach((unit, index) => {
+    const unitDestinations = findGroupDestinations(target, movingUnits);
+    movingUnits.forEach((unit, index) => {
       const destination = unitDestinations[index];
       if (!destination) return;
       enqueue({
@@ -712,12 +863,11 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const deltaSeconds = Math.min((time - lastTime) / 1000, 0.1);
     lastTime = time;
     updateCameraFromKeys(deltaSeconds);
-    if (gameStatus.value !== 'paused' && gameStatus.value !== 'won' &&
-      gameStatus.value !== 'lost') {
+    if (canCommand.value) {
       processFrame(deltaSeconds);
       cleanupMarkers();
     }
-    if (gameStatus.value === 'running') {
+    if (!isEditing.value && gameStatus.value === 'running') {
       scenarioTime.value += deltaSeconds;
       scenarioAttackTimer += deltaSeconds;
       if (scenarioAttackTimer >= 0.8) {
@@ -730,6 +880,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const togglePause = () => {
+    if (isEditing.value) return;
     if (gameStatus.value === 'running') {
       gameStatus.value = 'paused';
       gameMessage.value = 'Игра приостановлена: приказы не принимаются. Пробел — продолжить.';
@@ -764,10 +915,35 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     isPanning = false;
   };
 
-  const init = () => {
-    if (initialized) return;
-    initialized = true;
-    store.dispatch('game/clear');
+  const resetSceneControls = () => {
+    scenarioTime.value = 0;
+    scenarioAttackTimer = 0;
+    factionPlacementMessage.value = '';
+    spawnMessage.value = '';
+    healMessage.value = '';
+    attackMoveMode.value = false;
+    markers.value = [];
+    resetCamera();
+  };
+
+  const createCustomScene = (sections: number): boolean => {
+    if (!isValidSectionCount(sections)) return false;
+    editorSelection.value = null;
+    editorFaction.value = 1;
+    const map = createMap(sections);
+    store.commit('game/CREATE_CUSTOM_SCENE', map);
+    store.commit('game/CONFIGURE_RANDOM', random);
+    sceneInitialized = true;
+    isCustomScene.value = true;
+    isEditing.value = true;
+    gameStatus.value = 'ready';
+    resetSceneControls();
+    gameMessage.value = 'Редактирование пользовательской карты.';
+    return true;
+  };
+
+  const loadStandardScene = () => {
+    store.commit('game/CREATE_CUSTOM_SCENE', createDefaultMap());
     store.commit('game/CONFIGURE_RANDOM', random);
     for (const entity of createStartingEntities()) {
       enqueue({ type: 'ENTITY_ADDED', entity });
@@ -777,9 +953,19 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         enqueue({ type: 'RESOURCE_ADDED', resource });
       }
     }
+    sceneInitialized = true;
+    isCustomScene.value = false;
+    isEditing.value = false;
     gameStatus.value = 'ready';
-    scenarioTime.value = 0;
-    factionPlacementMessage.value = '';
+    resetSceneControls();
+    gameMessage.value = 'Нажмите «Запустить сценарий», чтобы начать игру.';
+  };
+
+  const init = () => {
+    if (initialized) return;
+    initialized = true;
+    if (!sceneInitialized) loadStandardScene();
+    setActiveMap(gameState.value.map);
 
     lastTime = 0;
     rafId = requestAnimationFrame(loop);
@@ -798,71 +984,72 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     initialized = false;
   };
 
-  const spawnUnit = (): boolean => {
+  const spawnCharacter = (role: 'combat' | 'worker'): boolean => {
     if (ordersBlocked()) {
       spawnMessage.value = 'Пауза: набор недоступен.';
       return false;
     }
     const building = selectedBuilding.value;
+    const worker = role === 'worker';
     if (!building || building.hp <= 0) {
-      spawnMessage.value = 'Выберите здание для создания персонажа.';
+      spawnMessage.value = worker
+        ? 'Выберите здание для создания рабочего.'
+        : 'Выберите здание для создания персонажа.';
       return false;
     }
     if (!isOwnBuilding(building)) {
-      spawnMessage.value = 'Нельзя создавать персонажей в чужом здании.';
+      spawnMessage.value = worker
+        ? 'Нельзя создавать рабочих в чужом здании.'
+        : 'Нельзя создавать персонажей в чужом здании.';
       return false;
     }
     const weapon = building.spawnType === 'water' ? 'harpoon' : spawnWeapon.value;
-    if (!canBuildingSpawn(building, 'combat', weapon)) {
-      spawnMessage.value = building.typeId === 'warehouse'
-        ? 'Склад может нанимать только рабочих.'
-        : 'Выбранное здание не может создать этого персонажа.';
+    if (!canBuildingSpawn(building, role, worker ? undefined : weapon)) {
+      if (worker) {
+        spawnMessage.value = building.spawnType === 'water'
+          ? 'Причал спускает только лодки.'
+          : 'Выбранное здание не может нанимать рабочих.';
+      } else {
+        spawnMessage.value = building.typeId === 'warehouse'
+          ? 'Склад может нанимать только рабочих.'
+          : 'Выбранное здание не может создать этого персонажа.';
+      }
       return false;
     }
     if (selectedProducerCount.value >= PRODUCER_LIMIT) {
       spawnMessage.value = 'Лимит: 20 живых юнитов.';
       return false;
     }
-    if (!findSpawnPosition(plannedEntities(), building, building.spawnType ?? 'land')) {
+    const terrain = worker ? 'land' : building.spawnType ?? 'land';
+    if (!findSpawnPosition(plannedEntities(), building, terrain)) {
       spawnMessage.value = 'Рядом со зданием нет свободного места.';
       return false;
     }
+    if (building.factionId === undefined) {
+      spawnMessage.value = 'Не найдены запасы нации.';
+      return false;
+    }
+    const missing = missingCost(
+      nationResourceStocks.value[building.factionId],
+      worker ? UNIT_COSTS.worker : UNIT_COSTS[weapon],
+    );
+    if (missing) {
+      spawnMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return false;
+    }
     spawnMessage.value = '';
-    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, weapon });
+    enqueue(worker
+      ? { type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' }
+      : { type: 'SPAWN_REQUESTED', buildingId: building.id, weapon });
     return true;
   };
 
+  const spawnUnit = (): boolean => {
+    return spawnCharacter('combat');
+  };
+
   const spawnWorker = (): boolean => {
-    if (ordersBlocked()) {
-      spawnMessage.value = 'Пауза: набор недоступен.';
-      return false;
-    }
-    const building = selectedBuilding.value;
-    if (!building || building.hp <= 0) {
-      spawnMessage.value = 'Выберите здание для создания рабочего.';
-      return false;
-    }
-    if (!isOwnBuilding(building)) {
-      spawnMessage.value = 'Нельзя создавать рабочих в чужом здании.';
-      return false;
-    }
-    if (!canBuildingSpawn(building, 'worker')) {
-      spawnMessage.value = building.spawnType === 'water'
-        ? 'Причал спускает только лодки.'
-        : 'Выбранное здание не может нанимать рабочих.';
-      return false;
-    }
-    if (selectedProducerCount.value >= PRODUCER_LIMIT) {
-      spawnMessage.value = 'Лимит: 20 живых юнитов.';
-      return false;
-    }
-    if (!findSpawnPosition(plannedEntities(), building, 'land')) {
-      spawnMessage.value = 'Рядом со зданием нет свободного места.';
-      return false;
-    }
-    spawnMessage.value = '';
-    enqueue({ type: 'SPAWN_REQUESTED', buildingId: building.id, role: 'worker' });
-    return true;
+    return spawnCharacter('worker');
   };
 
   const plannedEntities = (): Entity[] => [
@@ -873,6 +1060,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   ];
 
   const addFaction = () => {
+    if (isEditing.value) return;
     const faction = createAdditionalFaction(gameState.value.nextFactionId);
     const base = findFactionBase(faction, plannedEntities());
     if (!base) {
@@ -897,6 +1085,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const removeFaction = (id: FactionId) => {
+    if (isEditing.value) return;
     if (id === playerFactionId.value) return;
     if (!factions.value.some((faction) => faction.id === id)) return;
     const hasEntities = entities.value.some((entity) => entity.factionId === id);
@@ -906,7 +1095,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const spawnFactionUnit = (factionId: FactionId): boolean => {
-    if (gameStatus.value !== 'ready') {
+    if (isEditing.value || gameStatus.value !== 'ready') {
       factionPlacementMessage.value =
         'Во время игры персонажей можно создавать только из выбранного здания.';
       return false;
@@ -925,12 +1114,33 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       factionPlacementMessage.value = 'Рядом нет свободного места для бойца.';
       return false;
     }
-    enqueue({ type: 'ENTITY_ADDED', entity: unit, placement: 'factionUnit' });
+    const missing = missingCost(
+      nationResourceStocks.value[factionId],
+      UNIT_COSTS[unit.weapon ?? 'spear'],
+    );
+    if (missing) {
+      factionPlacementMessage.value = `Недостаточно ресурсов: ${missing}`;
+      return false;
+    }
+    enqueue({
+      type: 'ENTITY_ADDED',
+      entity: unit,
+      placement: 'factionUnit',
+      purchase: true,
+    });
     factionPlacementMessage.value = '';
     return true;
   };
 
   const startScenario = () => {
+    if (isCustomScene.value) {
+      if (!isEditing.value) return;
+      if (!entities.value.some(isPlayerEntity)) {
+        gameMessage.value = 'Добавьте объекты игрока перед запуском.';
+        return;
+      }
+      isEditing.value = false;
+    }
     // Preserve the editor scene when starting/restarting a scenario.
     // If a faction has no surviving units, restore its starting squad near its
     // base.
@@ -990,12 +1200,18 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const endPan = () => { isPanning = false; };
   return {
     cameraX, cameraY, zoom,
-    canCommand,
+    canCommand, isEditing, isCustomScene,
+    createCustomScene, loadStandardScene, terrainBrush, paintTerrain,
+    editorTool, editorFaction, editorUnit, editorBuilding, editorResource,
+    editorAmount, editorMessage, editorSelection, editorStock,
+    editorAddFaction, editorUpdateFaction, editorSelectedEntity, editorSelectedResource,
+    editorUpdateEntity, editorUpdateResource,
     viewportW, viewportH,
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
     canControlSelectedBuilding, canSpawnCombatFromSelected,
     canSpawnWorkerFromSelected, selectedAllowedWeapons,
     resourceSources, nationResourceStocks, getResourceAt,
+    economyMessage: computed(() => gameState.value.economyMessage),
     selectedProducerCount, PRODUCER_LIMIT,
     factions, factionRelations, playerFactionId, factionParticipantCount,
     factionUnitCounts, gameStatus, canSpawnFactionUnits, canConfigureRelations,

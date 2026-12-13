@@ -10,11 +10,7 @@ import {
   type NationResourceStocks,
 } from '../../src/game/resources/resources';
 
-import {
-  createWorker,
-  createUnit,
-  isWorker,
-} from '../../src/game/entities/entities';
+import { createWorker, createUnit, isWorker } from '../../src/game/entities/entities';
 
 import {
   WORKER_GATHER_RATE,
@@ -31,30 +27,26 @@ test('resource stock contains all four resource types', () => {
 });
 
 test('resource source preserves type, position and amount', () => {
-  const source = createResourceSource(
-    'wood_1', 'wood', -8, -8, 100,
-  );
+  const source = createResourceSource('wood_1', 'wood', -8, -8, 100);
 
-  assert.equal(source.id, 'wood_1');
-  assert.equal(source.type, 'wood');
-  assert.equal(source.x, -8);
-  assert.equal(source.y, -8);
-  assert.equal(source.amount, 100);
+  assert.deepEqual(source, {
+    id: 'wood_1',
+    type: 'wood',
+    x: -8,
+    y: -8,
+    amount: 100,
+  });
 });
 
 test('gathering reduces the resource source amount', () => {
-  const source = createResourceSource(
-    'stone_1', 'stone', -8, -8, 100,
-  );
+  const source = createResourceSource('stone_1', 'stone', -8, -8, 100);
 
   assert.equal(takeResource(source, 1), 1);
   assert.equal(source.amount, 99);
 });
 
 test('resource extraction cannot exceed remaining amount', () => {
-  const source = createResourceSource(
-    'ore_1', 'ore', -8, -8, 3,
-  );
+  const source = createResourceSource('ore_1', 'ore', -8, -8, 3);
 
   assert.equal(takeResource(source, 10), 3);
   assert.equal(source.amount, 0);
@@ -62,18 +54,14 @@ test('resource extraction cannot exceed remaining amount', () => {
 });
 
 test('depleted resource cannot be gathered again', () => {
-  const source = createResourceSource(
-    'gold_1', 'gold', -8, -8, 0,
-  );
+  const source = createResourceSource('gold_1', 'gold', -8, -8, 0);
 
   assert.equal(takeResource(source, 1), 0);
   assert.equal(source.amount, 0);
 });
 
 test('invalid extraction does not change resource amount', () => {
-  const source = createResourceSource(
-    'wood_1', 'wood', -8, -8, 100,
-  );
+  const source = createResourceSource('wood_1', 'wood', -8, -8, 100);
 
   assert.equal(takeResource(source, -5), 0);
   assert.equal(takeResource(source, NaN), 0);
@@ -126,9 +114,10 @@ test('invalid delivery does not increase nation stocks', () => {
 test('worker has initial characteristics and empty cargo', () => {
   const worker = createWorker(-8, -8);
 
-if (!isWorker(worker)) {
-throw new Error('Expected a worker');
-}
+  if (!isWorker(worker)) {
+    throw new Error('Expected a worker');
+  }
+
   assert.equal(worker.role, 'worker');
   assert.equal(worker.movementType, 'land');
   assert.equal(worker.health, 100);

@@ -1,4 +1,3 @@
-
 import { WEAPONS, defaultWeapon, type WeaponType } from '../combat/weapons';
 import type { UnitPose } from '../presentation/unitPresentation';
 import type { FactionId } from '../nations/types';
@@ -113,13 +112,26 @@ let nextId = 1;
 const healthAliases = {
   hp: 100,
   maxHp: 100,
-  get health(): number { return this.hp; },
-  set health(value: number) {
-    if (Number.isFinite(value)) this.hp = Math.max(0, Math.min(this.maxHp, value));
+
+  get health(): number {
+    return this.hp;
   },
-  get maxHealth(): number { return this.maxHp; },
+
+  set health(value: number) {
+    if (Number.isFinite(value)) {
+      this.hp = Math.max(0, Math.min(this.maxHp, value));
+    }
+  },
+
+  get maxHealth(): number {
+    return this.maxHp;
+  },
+
   set maxHealth(value: number) {
-    if (!Number.isFinite(value)) return;
+    if (!Number.isFinite(value)) {
+      return;
+    }
+
     this.maxHp = Math.max(0, value);
     this.health = this.hp;
   },
@@ -141,15 +153,25 @@ export interface UnitCharacteristics {
   attackSpeed?: number;
 }
 
-const nonNegative = (value: number | undefined, fallback: number): number =>
-  value !== undefined && Number.isFinite(value) ? Math.max(0, value) : fallback;
+const nonNegative = (
+  value: number | undefined,
+  fallback: number,
+): number => {
+  if (value !== undefined && Number.isFinite(value)) {
+    return Math.max(0, value);
+  }
+
+  return fallback;
+};
 
 const movementSpeedAccessor = {
   enumerable: true,
   configurable: true,
+
   get(this: Unit): number {
     return this.speed;
   },
+
   set(this: Unit, value: number) {
     this.speed = nonNegative(value, this.speed);
   },
@@ -158,9 +180,11 @@ const movementSpeedAccessor = {
 const attackDamageAccessor = {
   enumerable: true,
   configurable: true,
+
   get(this: Unit): number {
     return this.strength;
   },
+
   set(this: Unit, value: number) {
     this.strength = nonNegative(value, this.strength);
   },
@@ -168,10 +192,12 @@ const attackDamageAccessor = {
 
 const defineEntityAliases = <T extends Entity>(entity: T): T => {
   Object.defineProperties(entity, healthAccessors);
+
   if (entity.kind === 'unit') {
     Object.defineProperty(entity, 'movementSpeed', movementSpeedAccessor);
     Object.defineProperty(entity, 'attackDamage', attackDamageAccessor);
   }
+
   return entity;
 };
 
@@ -184,6 +210,7 @@ const resolveHealth = (
   defaultMaxHealth: number,
 ) => {
   const resolvedMaxHealth = nonNegative(maxHealth, defaultMaxHealth);
+
   return {
     hp: Math.min(nonNegative(health, resolvedMaxHealth), resolvedMaxHealth),
     maxHp: resolvedMaxHealth,
@@ -201,16 +228,20 @@ export const createUnit = (
     ...UNIT_CHARACTERISTICS_BY_COLOR[color.toLowerCase()],
     ...characteristics,
   };
+
   const weapon = resolvedCharacteristics.weapon ?? defaultWeapon(
     color,
     movementType === 'water',
   );
+
   const health = resolveHealth(
     resolvedCharacteristics.health,
     resolvedCharacteristics.maxHealth,
     100,
   );
+
   const strength = nonNegative(resolvedCharacteristics.strength, 10);
+
   return defineEntityAliases({
     weapon,
     stance: 'defensive',
@@ -253,8 +284,6 @@ export const createWorker = (
   unit.role = 'worker';
   unit.weapon = undefined;
   unit.stance = 'hold';
-  unit.strength = 0;
-  unit.attackDamage = 0;
   unit.attackRange = 0;
   unit.attackSpeed = 0;
 
@@ -274,10 +303,13 @@ export const createWorker = (
 
 export const isWorker = (
   entity: Entity,
-): entity is Unit & { role: 'worker'; worker: WorkerData } =>
-  entity.kind === 'unit' &&
-  entity.role === 'worker' &&
-  entity.worker !== undefined;
+): entity is Unit & { role: 'worker'; worker: WorkerData } => {
+  return (
+    entity.kind === 'unit' &&
+    entity.role === 'worker' &&
+    entity.worker !== undefined
+  );
+};
 
 export const createBuilding = (
   x: number,
@@ -290,6 +322,7 @@ export const createBuilding = (
   } = typeof characteristics === 'string'
     ? { color: characteristics }
     : characteristics;
+
   const health = resolveHealth(
     options.health,
     options.maxHealth ?? options.maxHp,
@@ -317,5 +350,11 @@ export const createBuilding = (
   } as Building);
 };
 
-export const movementSpeed = (unit: Unit): number =>
-  unit.speed * (0.5 + 0.5 * Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp))));
+export const movementSpeed = (unit: Unit): number => {
+  const healthRatio = Math.max(
+    0,
+    Math.min(1, unit.hp / Math.max(1, unit.maxHp)),
+  );
+
+  return unit.speed * (0.5 + 0.5 * healthRatio);
+};

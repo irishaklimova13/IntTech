@@ -1,9 +1,13 @@
 <template>
   <div class="rts-container">
-    <GameControls :game="game" />
+    <div class="editor-switch">
+      <button v-if="!game.isEditing.value" @click="openEditor">Редактор карт</button>
+      <MapEditor v-else :game="game" @close="closeEditor" />
+    </div>
+    <GameControls v-if="!game.isEditing.value" :game="game" />
 
     <div class="play-area">
-      <ScenarioPanel :game="game" />
+      <ScenarioPanel v-if="!game.isEditing.value" :game="game" />
       <GameField
         :game="game"
         :selected-building-type="selectedBuildingType"
@@ -12,6 +16,7 @@
     </div>
 
     <BottomCommandBar
+      v-if="!game.isEditing.value"
       :game="game"
       :building-types="BUILDING_TYPES"
       :is-build-menu-open="isBuildMenuOpen"
@@ -24,6 +29,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import MapEditor from '../components/game/MapEditor.vue';
 import { useRtsGame } from '../composables/useRtsGame';
 import type { BuildingType } from '../game/entities/entities';
 import { BUILDING_TYPES } from '../game/entities/buildings';
@@ -49,6 +55,18 @@ const selectBuildingType = (type: BuildingType) => {
   selectedBuildingType.value = type;
   isBuildMenuOpen.value = false;
 };
+const openEditor = () => {
+  if (!window.confirm('Создать новую карту? Текущая сцена будет заменена.')) return;
+  cancelBuilding();
+  isBuildMenuOpen.value = false;
+  game.createCustomScene(5);
+};
+
+const closeEditor = () => {
+  if (window.confirm('Вернуться к стандартной карте? Изменения будут потеряны.')) {
+    game.loadStandardScene();
+  }
+};
 </script>
 
 <style scoped>
@@ -62,6 +80,11 @@ const selectBuildingType = (type: BuildingType) => {
   color: #f8fafc;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   user-select: none;
+}
+
+.editor-switch {
+  padding: 8px;
+  background: #24352b;
 }
 
 .play-area {

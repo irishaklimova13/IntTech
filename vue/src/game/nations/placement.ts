@@ -1,16 +1,42 @@
+
 import { createBuilding, createUnit, type Entity, type Unit } from '../entities/entities';
 import {
-  canTraverseTerrain, findNearestTerrainTile, getMapTiles, getTerrainAt,
+  canTraverseTerrain,
+  findNearestTerrainTile,
+  getMapBounds,
+  getMapTiles,
+  getTerrainAt,
 } from '../map/terrain';
 import { canAddEntity } from '../movement/collision';
 import type { Point } from '../movement/pathfinding';
 import { assignFaction } from './factions';
 import type { Faction } from './types';
 
-const baseAnchors: Point[] = [
-  { x: 0, y: -9 }, { x: 9, y: -8 }, { x: 0, y: 9 }, { x: -9, y: 8 },
-  { x: 9, y: 9 }, { x: -9, y: -9 }, { x: 0, y: 6 }, { x: 0, y: -6 },
-];
+const getBaseAnchors = (): Point[] => {
+  const { minX, maxX, minY, maxY } = getMapBounds();
+
+  const scaleX = (x: number): number =>
+    Math.round(minX + (x + 12) / 24 * (maxX - minX));
+
+  const scaleY = (y: number): number =>
+    Math.round(minY + (y + 12) / 24 * (maxY - minY));
+
+  const anchors: Point[] = [
+    { x: 0, y: -9 },
+    { x: 9, y: -8 },
+    { x: 0, y: 9 },
+    { x: -9, y: 8 },
+    { x: 9, y: 9 },
+    { x: -9, y: -9 },
+    { x: 0, y: 6 },
+    { x: 0, y: -6 },
+  ];
+
+  return anchors.map(({ x, y }) => ({
+    x: scaleX(x),
+    y: scaleY(y),
+  }));
+};
 
 const createBaseAt = ({ x, y }: Point, faction: Faction): Entity[] => {
   const { color } = faction;
@@ -29,14 +55,18 @@ const canPlaceBase = (base: Entity[], occupied: Entity[]): boolean => {
     const traversable = entity.kind === 'building'
       ? getTerrainAt(x, y) === 'land'
       : canTraverseTerrain(x, y, entity.movementType);
+
     if (!traversable || !canAddEntity(entity, placed)) return false;
     placed.push(entity);
   }
   return true;
 };
 
-export const findFactionBase = (faction: Faction, occupied: Entity[]): Entity[] | null => {
-  for (const anchor of [...baseAnchors, ...getMapTiles()]) {
+export const findFactionBase = (
+  faction: Faction,
+  occupied: Entity[],
+): Entity[] | null => {
+  for (const anchor of [...getBaseAnchors(), ...getMapTiles()]) {
     const base = createBaseAt(anchor, faction);
     if (canPlaceBase(base, occupied)) return base;
   }
@@ -49,8 +79,13 @@ export const findFactionUnit = (
   occupied: Entity[],
 ): Unit | null => {
   const unit = assignFaction(createUnit(origin.x, origin.y, faction.color), faction);
-  const position = findNearestTerrainTile(origin.x, origin.y, unit.movementType, (x, y) =>
-    !canAddEntity({ ...unit, x, y }, occupied),
+
+  const position = findNearestTerrainTile(
+    origin.x,
+    origin.y,
+    unit.movementType,
+    (x, y) => !canAddEntity({ ...unit, x, y }, occupied),
   );
+
   return position ? Object.assign(unit, position) : null;
 };

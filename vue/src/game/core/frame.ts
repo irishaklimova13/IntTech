@@ -1,13 +1,20 @@
+import {
+  BUILDING_COSTS,
+  UNIT_COSTS,
+  missingCost,
+  spendCost,
+} from '../resources/costs';
+import { defaultWeapon } from '../combat/weapons';
 import type { GameEvent } from '../../store/game';
 
 import {
   canTraverseTerrain,
   findNearestTerrainTile,
   isInsideMap,
-  MAP_RADIUS,
 } from '../map/terrain';
 
 import {
+  isWorker,
   movementSpeed,
   restoreEntityCharacteristics,
   type Building,
@@ -40,7 +47,6 @@ import {
 
 import { findPath } from '../movement/pathfinding';
 import { updateUnitPose } from '../presentation/unitPresentation';
-import { isWorker } from '../entities/entities';
 import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
 import type { ResourceSource, NationResourceStocks } from '../resources/resources';
 import type { FactionId } from '../nations/types';
@@ -48,6 +54,7 @@ import type { FactionId } from '../nations/types';
 interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
+  report?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
   diplomacy?: CombatDiplomacy;
@@ -75,29 +82,32 @@ const DETOUR_ANGLES = [
   Math.PI * 0.65,
 ];
 
-const findUnit = (entities: Entity[], id: string) =>
-  entities.find(
+const findUnit = (entities: Entity[], id: string) => {
+  return entities.find(
     (entity): entity is Unit =>
       entity.kind === 'unit' && entity.id === id,
   );
+};
 
-const findBuilding = (entities: Entity[], id: string) =>
-  entities.find(
+const findBuilding = (entities: Entity[], id: string) => {
+  return entities.find(
     (entity): entity is Building =>
       entity.kind === 'building' && entity.id === id,
   );
+};
 
 const isNearBuilding = (
   x: number,
   y: number,
   entities: Entity[],
-): boolean =>
-  entities.some(
+): boolean => {
+  return entities.some(
     (entity) =>
       entity.kind === 'building' &&
       distanceFromBuildingFootprint(x, y, entity) <
         UNIT_SEPARATION - EPSILON,
   );
+};
 
 const isBlockedFor = (
   entities: Entity[],
@@ -119,8 +129,8 @@ const findUnitPath = (
   unit: Unit,
   target: Position,
   entities: Entity[],
-) =>
-  findPath(
+) => {
+  return findPath(
     unit.x,
     unit.y,
     target.x,
@@ -160,6 +170,7 @@ const findUnitPath = (
       );
     },
   );
+};
 
 const executeCombatCommand = (
   unit: Unit,
@@ -220,15 +231,15 @@ const startNextQueuedCommand = (
   entities: Entity[],
   combat?: Combat,
 ): void => {
+  const supportedCommands = [
+    'MOVE',
+    'ATTACK_MOVE',
+    'ATTACK',
+    'HEAL',
+  ];
+
   while (!unit.activeCommand && unit.commandsQueue.length > 0) {
     const nextCommand = unit.commandsQueue.shift()!;
-
-    const supportedCommands = [
-      'MOVE',
-      'ATTACK_MOVE',
-      'ATTACK',
-      'HEAL',
-    ];
 
     if (supportedCommands.includes(nextCommand.type)) {
       startMoveCommand(
@@ -275,9 +286,7 @@ const isBuildingPositionFree = (
   // Keep the entire footprint inside the playable map.
   if (
     !isInsideMap(x, y) ||
-    !isInsideMap(x + size - 1, y + size - 1) ||
-    x < -MAP_RADIUS ||
-    y < -MAP_RADIUS
+    !isInsideMap(x + size - 1, y + size - 1)
   ) {
     return false;
   }
@@ -418,8 +427,8 @@ const isRallyPositionOccupied = (
   unit: Unit,
   x: number,
   y: number,
-): boolean =>
-  entities.some((entity) => {
+): boolean => {
+  return entities.some((entity) => {
     if (entity.id === unit.id) {
       return false;
     }
@@ -454,6 +463,7 @@ const isRallyPositionOccupied = (
       ) < 0.85
     );
   });
+};
 
 const isAllowedSpawnBuilding = (
   building: Building,
@@ -476,6 +486,56 @@ const isAllowedSpawnBuilding = (
   );
 };
 
+const canPlaceBuildingOnTerrain = (building: Building): boolean => {
+  const size = Math.floor(building.sizeTiles);
+  for (let dx = 0; dx < size; dx++) {
+    for (let dy = 0; dy < size; dy++) {
+      const x = building.x + dx;
+      const y = building.y + dy;
+      if (!isInsideMap(x, y) || !canTraverseTerrain(x, y, 'land')) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const purchaseEntity = (
+  entities: Entity[],
+  entity: Entity,
+  resources?: FrameResources,
+): void => {
+  let cost;
+  if (entity.kind === 'building') {
+    cost = BUILDING_COSTS[entity.typeId];
+  } else if (isWorker(entity)) {
+    cost = UNIT_COSTS.worker;
+  } else {
+    const weapon = entity.weapon ?? defaultWeapon(entity.color);
+    cost = UNIT_COSTS[weapon];
+  }
+  const stock = entity.factionId === undefined
+    ? undefined
+    : resources?.stocks[entity.factionId];
+  if (!cost || !stock) {
+    resources?.report?.('Не найдены стоимость или запасы нации.');
+    return;
+  }
+  const missing = missingCost(stock, cost);
+  if (missing) {
+    resources?.report?.(`Недостаточно ресурсов: ${missing}`);
+    return;
+  }
+  const validTerrain = entity.kind !== 'building' || canPlaceBuildingOnTerrain(entity);
+  if (!validTerrain || !canAddEntity(entity, entities)) {
+    resources?.report?.('Нельзя разместить объект в этом месте.');
+    return;
+  }
+  addEntity(entities, entity);
+  spendCost(stock, cost);
+  resources?.report?.('');
+};
+
 const handleSpawnRequest = (
   entities: Entity[],
   event: Extract<GameEvent, { type: 'SPAWN_REQUESTED' }>,
@@ -491,6 +551,25 @@ const handleSpawnRequest = (
     return;
   }
 
+  let cost = UNIT_COSTS.worker;
+  if (event.role !== 'worker') {
+    const weapon = building.spawnType === 'water'
+      ? 'harpoon'
+      : event.weapon ?? defaultWeapon(building.color);
+    cost = UNIT_COSTS[weapon];
+  }
+  const stock = building.factionId === undefined
+    ? undefined
+    : resources?.stocks[building.factionId];
+  const missing = missingCost(stock, cost);
+  if (missing) {
+    resources?.report?.(`Недостаточно ресурсов: ${missing}`);
+    return;
+  }
+  if (!stock) {
+    resources?.report?.('Недостаточно ресурсов: запасы нации не найдены');
+    return;
+  }
   const unit = spawnFromBuilding(
     entities,
     building,
@@ -498,9 +577,13 @@ const handleSpawnRequest = (
     event.role,
   );
 
-  if (!unit || !combat) {
+  if (!unit) {
+    resources?.report?.('Не удалось создать персонажа: нет места или достигнут лимит.');
     return;
   }
+  spendCost(stock, cost);
+  resources?.report?.('');
+  if (!combat) return;
 
   combat.effect(building.id).smoke = 1.5;
 
@@ -671,7 +754,9 @@ const applyEvents = (
           const index = resources.sources.findIndex(
             (source) => source.id === event.resourceId,
           );
-          if (index !== -1) resources.sources.splice(index, 1);
+          if (index !== -1) {
+            resources.sources.splice(index, 1);
+          }
         }
         break;
       }
@@ -687,9 +772,14 @@ const applyEvents = (
         break;
       }
 
-      case 'ENTITY_ADDED':
-        addEntity(entities, event.entity);
+      case 'ENTITY_ADDED': {
+        if (!event.purchase) {
+          addEntity(entities, event.entity);
+          break;
+        }
+        purchaseEntity(entities, event.entity, resources);
         break;
+      }
 
       case 'ENTITY_REMOVED':
         removeEntity(entities, event.entityId);
@@ -1090,8 +1180,8 @@ const advanceMovement = (
   }
 };
 
-const cloneFrameEntity = (entity: Entity): Entity =>
-  restoreEntityCharacteristics({
+const cloneFrameEntity = (entity: Entity): Entity => {
+  return restoreEntityCharacteristics({
     ...entity,
 
     ...(
@@ -1123,6 +1213,7 @@ const cloneFrameEntity = (entity: Entity): Entity =>
       ? { ...entity.activeCommand }
       : null,
   });
+};
 
 export const advanceFrame = (
   currentEntities: Entity[],
@@ -1150,7 +1241,12 @@ export const advanceFrame = (
   combat?.tick(dt);
   if (resources) {
     updateGathering(
-      entities, resources.sources, resources.stocks, dt, findUnitPath, resources.factionIds,
+      entities,
+      resources.sources,
+      resources.stocks,
+      dt,
+      findUnitPath,
+      resources.factionIds,
     );
   }
   advanceMovement(entities, dt, combat);

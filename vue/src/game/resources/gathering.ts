@@ -4,12 +4,10 @@ import {
   type Unit,
   type PathNode,
 } from '../entities/entities';
-
 import {
   WORKER_GATHER_RATE,
   WORKER_CARGO_CAPACITY,
 } from '../entities/unitTypes';
-
 import {
   takeResource,
   isResourceDepleted,
@@ -17,13 +15,9 @@ import {
   type ResourceSource,
   type NationResourceStocks,
 } from './resources';
-
-import { getNationWarehouses } from './warehouses';
+import { getNationWarehouses, isWarehouse } from './warehouses';
 import type { FactionId } from '../nations/types';
-
-import {
-  distanceFromBuildingFootprint,
-} from '../entities/buildings';
+import { distanceFromBuildingFootprint } from '../entities/buildings';
 
 type FindPath = (
   worker: Unit,
@@ -46,10 +40,7 @@ export const cancelGathering = (worker: Unit): void => {
   worker.path = [];
 };
 
-export const assignGathering = (
-  worker: Unit,
-  source: ResourceSource,
-): boolean => {
+export const assignGathering = (worker: Unit, source: ResourceSource): boolean => {
   if (
     !isWorker(worker) ||
     worker.health <= 0 ||
@@ -64,11 +55,9 @@ export const assignGathering = (
   worker.commandsQueue = [];
   worker.activeCommand = null;
   worker.worker.resourceId = source.id;
-
-  worker.worker.state =
-    worker.worker.cargo.amount > 0
-      ? 'movingToWarehouse'
-      : 'movingToResource';
+  worker.worker.state = worker.worker.cargo.amount > 0
+    ? 'movingToWarehouse'
+    : 'movingToResource';
 
   return true;
 };
@@ -86,19 +75,21 @@ const moveToResource = (
     { x: source.x, y: source.y + 1 },
   ];
 
-  const paths = candidates
-    .map((point) => findPath(worker, point, entities))
-    .filter((path) => path.length > 0)
-    .sort((a, b) => a.length - b.length);
+  let bestPath: PathNode[] | null = null;
 
-  const path = paths[0];
+  for (const point of candidates) {
+    const path = findPath(worker, point, entities);
 
-  if (!path) {
+    if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
+      bestPath = path;
+    }
+  }
+
+  if (!bestPath) {
     return false;
   }
 
-  worker.path = path;
-
+  worker.path = bestPath;
   return true;
 };
 
@@ -107,34 +98,22 @@ const moveToWarehouse = (
   entities: Entity[],
   findPath: FindPath,
 ): boolean => {
-  if (!isWorker(worker)) {
+  if (!isWorker(worker) || worker.factionId === undefined) {
     return false;
   }
 
-  if (worker.factionId === undefined) {
-    return false;
-  }
-
-  const warehouses = getNationWarehouses(
-    entities,
-    worker.factionId,
-  );
+  const warehouses = getNationWarehouses(entities, worker.factionId);
 
   let bestPath: PathNode[] | null = null;
   let bestWarehouseId: string | null = null;
 
   for (const warehouse of warehouses) {
-    const distance = distanceFromBuildingFootprint(
-      worker.x,
-      worker.y,
-      warehouse,
-    );
+    const distance = distanceFromBuildingFootprint(worker.x, worker.y, warehouse);
 
     if (distance <= WAREHOUSE_DISTANCE) {
       worker.worker.warehouseId = warehouse.id;
       worker.worker.state = 'unloading';
       worker.path = [];
-
       return true;
     }
 
@@ -153,10 +132,7 @@ const moveToWarehouse = (
     for (const point of candidates) {
       const path = findPath(worker, point, entities);
 
-      if (
-        path.length > 0 &&
-        (!bestPath || path.length < bestPath.length)
-      ) {
+      if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
         bestPath = path;
         bestWarehouseId = warehouse.id;
       }
@@ -169,7 +145,6 @@ const moveToWarehouse = (
 
   worker.worker.warehouseId = bestWarehouseId;
   worker.path = bestPath;
-
   return true;
 };
 
@@ -181,106 +156,75 @@ export const updateGathering = (
   findPath: FindPath,
   factionIds?: ReadonlySet<FactionId>,
 ): void => {
-  if (
-    !Number.isFinite(deltaSeconds) ||
-    deltaSeconds <= 0
-  ) {
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
     return;
   }
 
-  for (const entity of entities) {
+  for (const worker of entities) {
+    if (!isWorker(worker) || worker.health <= 0 || worker.transportId) {
+      continue;
+    }
+
     if (
-      !isWorker(entity) ||
-      entity.health <= 0 ||
-      entity.transportId
+      worker.factionId !== undefined &&
+      factionIds &&
+      !factionIds.has(worker.factionId)
     ) {
       continue;
     }
 
-    const worker = entity;
-    if (worker.factionId !== undefined && factionIds && !factionIds.has(worker.factionId)) {
-      continue;
-    }
     const data = worker.worker;
 
+    if (data.state === 'idle') {
+      continue;
+    }
+
     const source = sources.find(
-      (item) =>
-        item.id === data.resourceId &&
-        !isResourceDepleted(item),
+      (item) => item.id === data.resourceId && !isResourceDepleted(item),
     );
 
     switch (data.state) {
-      case 'idle':
-        break;
-
       case 'movingToResource': {
         if (!source) {
           worker.path = [];
-
-          data.state = data.cargo.amount > 0
-            ? 'movingToWarehouse'
-            : 'idle';
-
+          data.state = data.cargo.amount > 0 ? 'movingToWarehouse' : 'idle';
           break;
         }
 
-        const distance = Math.hypot(
-          worker.x - source.x,
-          worker.y - source.y,
-        );
+        const distance = Math.hypot(worker.x - source.x, worker.y - source.y);
 
         if (distance <= GATHER_DISTANCE) {
           worker.path = [];
           data.state = 'gathering';
           data.gatherProgress = 0;
-
           break;
         }
 
-        if (worker.path.length === 0) {
-          const moved = moveToResource(
-            worker,
-            source,
-            entities,
-            findPath,
-          );
-
-          if (!moved) {
-            cancelGathering(worker);
-          }
+        if (worker.path.length === 0 && !moveToResource(
+          worker, source, entities, findPath,
+        )) {
+          cancelGathering(worker);
         }
 
         break;
       }
 
       case 'gathering': {
-        if (
-          !source ||
-          data.cargo.amount >= WORKER_CARGO_CAPACITY
-        ) {
-          data.state = data.cargo.amount > 0
-            ? 'movingToWarehouse'
-            : 'idle';
-
+        if (!source || data.cargo.amount >= WORKER_CARGO_CAPACITY) {
+          data.state = data.cargo.amount > 0 ? 'movingToWarehouse' : 'idle';
           data.gatherProgress = 0;
-
           break;
         }
 
-        const distance = Math.hypot(
-          worker.x - source.x,
-          worker.y - source.y,
-        );
+        const distance = Math.hypot(worker.x - source.x, worker.y - source.y);
 
         if (distance > GATHER_DISTANCE) {
           data.state = 'movingToResource';
           data.gatherProgress = 0;
-
           break;
         }
 
-        data.gatherProgress +=
-          deltaSeconds * WORKER_GATHER_RATE;
+        data.gatherProgress += deltaSeconds * WORKER_GATHER_RATE;
 
         while (
           data.gatherProgress >= 1 - 1e-9 &&
@@ -295,11 +239,7 @@ export const updateGathering = (
 
           data.cargo.resourceType = source.type;
           data.cargo.amount += amount;
-
-          data.gatherProgress = Math.max(
-            0,
-            data.gatherProgress - 1,
-          );
+          data.gatherProgress = Math.max(0, data.gatherProgress - 1);
         }
 
         if (
@@ -314,79 +254,50 @@ export const updateGathering = (
         break;
       }
 
-      case 'movingToWarehouse': {
-        if (data.cargo.amount <= 0) {
-          data.state = source
-            ? 'movingToResource'
-            : 'idle';
-
+      case 'movingToWarehouse':
+      case 'unloading': {
+        if (data.state === 'movingToWarehouse' && data.cargo.amount <= 0) {
+          data.state = source ? 'movingToResource' : 'idle';
           break;
         }
 
         const warehouse = entities.find(
           (item) =>
-            item.kind === 'building' &&
+            isWarehouse(item) &&
             item.id === data.warehouseId &&
-            item.typeId === 'warehouse' &&
-            item.factionId === worker.factionId &&
-            item.health > 0,
+            item.factionId === worker.factionId,
         );
 
-        if (warehouse?.kind === 'building') {
-          const distance = distanceFromBuildingFootprint(
-            worker.x,
-            worker.y,
-            warehouse,
-          );
+        const warehouseNearby =
+          warehouse?.kind === 'building' &&
+          distanceFromBuildingFootprint(
+            worker.x, worker.y, warehouse,
+          ) <= WAREHOUSE_DISTANCE;
 
-          if (distance <= WAREHOUSE_DISTANCE) {
+        if (data.state === 'movingToWarehouse') {
+          if (warehouseNearby) {
             worker.path = [];
             data.state = 'unloading';
-
             break;
           }
-        } else {
-          data.warehouseId = null;
-          worker.path = [];
-        }
 
-        if (worker.path.length === 0) {
-          const moved = moveToWarehouse(
-            worker,
-            entities,
-            findPath,
-          );
+          if (!warehouse) {
+            data.warehouseId = null;
+            worker.path = [];
+          }
 
-          if (!moved) {
+          if (worker.path.length === 0 && !moveToWarehouse(
+            worker, entities, findPath,
+          )) {
             cancelGathering(worker);
           }
+
+          break;
         }
 
-        break;
-      }
-
-      case 'unloading': {
-        const warehouse = entities.find(
-          (item) =>
-            item.kind === 'building' &&
-            item.id === data.warehouseId &&
-            item.typeId === 'warehouse' &&
-            item.factionId === worker.factionId &&
-            item.health > 0,
-        );
-
-        if (
-          !warehouse ||
-          warehouse.kind !== 'building' ||
-          distanceFromBuildingFootprint(
-            worker.x,
-            worker.y,
-            warehouse,
-          ) > WAREHOUSE_DISTANCE
-        ) {
+        if (!warehouseNearby) {
           data.warehouseId = null;
           data.state = 'movingToWarehouse';
-
           break;
         }
 
@@ -408,10 +319,7 @@ export const updateGathering = (
 
         data.warehouseId = null;
         data.gatherProgress = 0;
-
-        data.state = source
-          ? 'movingToResource'
-          : 'idle';
+        data.state = source ? 'movingToResource' : 'idle';
 
         break;
       }
