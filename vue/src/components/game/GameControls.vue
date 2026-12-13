@@ -133,7 +133,7 @@
 import { computed, ref } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
 import type { ResourceType } from '../../game/entities/entities';
-import { RESOURCE_NAMES } from '../../game/resources/resources';
+import { RESOURCE_NAMES, createResourceStock } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
@@ -170,14 +170,10 @@ const playerFaction = computed(() =>
   ),
 );
 
-const playerResources = computed(
-  () => props.game.nationResourceStocks.value[props.game.playerFactionId.value] ?? {
-    wood: 0,
-    stone: 0,
-    ore: 0,
-    gold: 0,
-  },
-);
+const playerResources = computed(() => {
+  const factionId = props.game.playerFactionId.value;
+  return props.game.nationResourceStocks.value[factionId] ?? createResourceStock();
+});
 
 const cameraWorld = computed(() => props.game.cameraWorld.value);
 
