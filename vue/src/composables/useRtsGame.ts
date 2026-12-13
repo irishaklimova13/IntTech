@@ -51,7 +51,7 @@ import {
   distanceFromBuildingFootprint,
 } from '../game/entities/buildings';
 import { passengersOf, BOAT_CAPACITY } from '../game/movement/transports';
-import type { WeaponType } from '../game/combat/weapons';
+import { defaultWeapon, type WeaponType } from '../game/combat/weapons';
 import { createStartingEntities, createStartingResources } from '../game/scenarios/startingScene';
 import { assignFaction, createAdditionalFaction, PLAYER_GROUP } from
   '../game/nations/factions';
@@ -213,6 +213,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     (gameStatus.value === 'ready' || gameStatus.value === 'running'));
   const ordersBlocked = () => !canCommand.value;
   let scenarioAttackTimer = 0;
+  let aiRecruitTimer = 0;
   const factionParticipantCount = computed(() => factions.value.length);
   const factionUnitCounts = computed<Record<FactionId, number>>(() => {
     const counts: Record<FactionId, number> = {};
@@ -798,6 +799,41 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
+  const recruitAiUnits = () => {
+    if (isEditing.value || gameStatus.value !== 'running') return;
+    const occupied = plannedEntities();
+    for (const faction of factions.value) {
+      if (faction.id === playerFactionId.value) continue;
+      const stock = nationResourceStocks.value[faction.id];
+      if (!stock) continue;
+      const buildings = entities.value.filter(
+        (entity): entity is Building =>
+          entity.kind === 'building' &&
+          entity.factionId === faction.id &&
+          entity.hp > 0 &&
+          canSpawnCombatFromBuilding(entity) &&
+          producerCount(entities.value, entity.id) < PRODUCER_LIMIT,
+      );
+      for (const building of buildings) {
+        const weapons = allowedWeaponsForBuilding(building);
+        const preferred = defaultWeapon(building.color, building.spawnType === 'water');
+        const ordered = weapons.includes(preferred)
+          ? [preferred, ...weapons.filter(item => item !== preferred)]
+          : [...weapons];
+        const weapon = ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
+        if (!weapon) continue;
+        if (!findSpawnPosition(occupied, building, building.spawnType ?? 'land')) continue;
+        enqueue({
+          type: 'SPAWN_REQUESTED',
+          buildingId: building.id,
+          weapon,
+          factionId: faction.id,
+        });
+        break;
+      }
+    }
+  };
+
   const loop = (time: number) => {
     if (!lastTime)
       lastTime = time;
@@ -814,6 +850,11 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       if (scenarioAttackTimer >= 0.8) {
         scenarioAttackTimer = 0;
         assignAiScenarioTargets();
+      }
+      aiRecruitTimer += deltaSeconds;
+      if (aiRecruitTimer >= 6) {
+        aiRecruitTimer = 0;
+        recruitAiUnits();
       }
       evaluateOutcome();
     }
@@ -859,6 +900,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const resetSceneControls = () => {
     scenarioTime.value = 0;
     scenarioAttackTimer = 0;
+    aiRecruitTimer = 0;
     factionPlacementMessage.value = '';
     spawnMessage.value = '';
     healMessage.value = '';
@@ -1114,6 +1156,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
     scenarioTime.value = 0;
     scenarioAttackTimer = 0;
+    aiRecruitTimer = 0;
     factionPlacementMessage.value = '';
     gameStatus.value = 'running';
     gameMessage.value = 'Уничтожьте отряды и постройки противника. Пробел — пауза.';
@@ -1156,7 +1199,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     selectedProducerCount, PRODUCER_LIMIT,
     factions, factionRelations, playerFactionId, factionParticipantCount,
     factionUnitCounts, gameStatus, canSpawnFactionUnits, canConfigureRelations,
-    getRelation, evaluateOutcome,
+    getRelation, evaluateOutcome, recruitAiUnits,
     scenarioTime, gameMessage, factionPlacementMessage,
     isGameOver,
     addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario,

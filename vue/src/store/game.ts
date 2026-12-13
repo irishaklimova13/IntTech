@@ -99,6 +99,7 @@ export type GameEventPayload =
       buildingId: string;
       weapon?: WeaponType;
       role?: UnitRole;
+      factionId?: FactionId;
     }
   | {
       type: 'ATTACK_REQUESTED';
