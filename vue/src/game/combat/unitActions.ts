@@ -360,19 +360,30 @@ const approachRoute = (
 };
 
 /**
- * Whether a fighter can really attack a building: from where he stands or from a tile
- * he can walk to. Answered before the target is assigned, so an army never besieges a
- * camp separated from it by water.
+ * Whether a fighter is offered a fight he can actually take: strike from where he
+ * stands or walk up to the target. A building needs a real route, because its walls
+ * and the weapon range make the answer subtle. Another fighter only needs the map
+ * region: nothing but water separates two soldiers, and a rival across the water is
+ * named once and for all instead of being ordered about forever.
  */
-export const canReachBuilding = (
+export const canReachTarget = (
   unit: Unit,
-  building: Building,
+  target: Entity,
   entities: Entity[],
-): boolean =>
-  canStrike(entities, unit, building) ||
-  approachRoute(entities, NO_SLOTS, unit, building, {
-    probes: REACH_PROBES,
-  }) !== null;
+): boolean => {
+  if (target.kind === 'unit') {
+    const region = terrainRegion(unit.x, unit.y, unit.movementType);
+
+    return region < 0 ||
+      region === terrainRegion(target.x, target.y, unit.movementType) ||
+      canStrike(entities, unit, target);
+  }
+
+  return canStrike(entities, unit, target) ||
+    approachRoute(entities, NO_SLOTS, unit, target, {
+      probes: REACH_PROBES,
+    }) !== null;
+};
 
 export function createUnitActions(
   initialEntities: Entity[],

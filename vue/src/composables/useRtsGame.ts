@@ -9,7 +9,7 @@ import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
 import {
   allowedWeaponsForBuilding,
   canBuildingSpawn,
-  canReachBuilding,
+  canReachTarget,
   canSpawnCombatFromBuilding,
   canSpawnWorkerFromBuilding,
   combatDistance,
@@ -74,7 +74,9 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const resourceSources = computed(() => gameState.value.resourceSources);
   const nationResourceStocks = computed(() => gameState.value.nationResourceStocks);
 
-  type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost';
+  type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost' | 'draw';
+  // Statuses which end the scenario: the queue is frozen and a restart is offered.
+  const finishedStatuses: readonly GameStatus[] = ['won', 'lost', 'draw'];
   const factions = computed(() => gameState.value.factions);
   const factionRelations = computed(() => gameState.value.factionRelations);
   const playerFactionId = computed(() => gameState.value.playerFactionId);
@@ -206,8 +208,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const scenarioTime = ref(0);
   const gameMessage = ref('Нажмите «Запустить сценарий», чтобы начать игру.');
   const factionPlacementMessage = ref('');
-  const isGameOver = computed(() => gameStatus.value === 'won' ||
-    gameStatus.value === 'lost');
+  const isGameOver = computed(() => finishedStatuses.includes(gameStatus.value));
   const canSpawnFactionUnits = computed(() =>
     !isEditing.value && gameStatus.value === 'ready');
   const canConfigureRelations = computed(() =>
@@ -730,6 +731,32 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       ? entity.factionId === playerFactionId.value
       : entity.groupId === PLAYER_GROUP;
 
+  /**
+   * The cheapest fighter a standing building can both train and pay for, or nothing
+   * when its walls are all that is left of the army.
+   */
+  const affordableWeapon = (
+    building: Building,
+    stock: ResourceStock | undefined,
+  ): WeaponType | undefined => {
+    const weapons = allowedWeaponsForBuilding(building);
+    const preferred = defaultWeapon(
+      building.color,
+      building.spawnType === 'water',
+    );
+    const ordered = weapons.includes(preferred)
+      ? [preferred, ...weapons.filter(item => item !== preferred)]
+      : [...weapons];
+    return ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
+  };
+
+  /** Whether a standing building can still put a fighter on the field. */
+  const buildingCanFieldFighter = (building: Building): boolean =>
+    canSpawnCombatFromBuilding(building) &&
+    affordableWeapon(building, building.factionId === undefined
+      ? undefined
+      : nationResourceStocks.value[building.factionId]) !== undefined;
+
   // Living fighters AND standing buildings keep a faction in the game.
   // Multiple independent factions use pairwise diplomacy to decide whether
   // any rivals of the player still remain on the map.
@@ -754,6 +781,19 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (!hasLivingRivals) {
       gameStatus.value = 'won';
       gameMessage.value = 'Победа! Отряды и постройки противников уничтожены.';
+      return;
+    }
+
+    // Walls do not fight each other, so once every fighter has fallen the war rests on
+    // whoever can raise a new one: a living worker to earn the price, or a building
+    // whose treasury can pay it. With neither, nothing will ever die again.
+    const warCanGoOn = (entity: Entity): boolean => entity.kind === 'unit' ||
+      (entity.kind === 'building' && buildingCanFieldFighter(entity));
+
+    if (!active.some(warCanGoOn)) {
+      gameStatus.value = 'draw';
+      gameMessage.value =
+        'Ничья. Бойцов и рабочих не осталось, а выставить новых нечем: воевать некому.';
     }
   };
 
@@ -784,7 +824,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       siegeChecks.clear();
     }
 
-    const ok = canReachBuilding(unit, camp, alive);
+    const ok = canReachTarget(unit, camp, alive);
     siegeChecks.set(key, { ok, until: scenarioTime.value + SIEGE_MEMORY });
     return ok;
   };
@@ -833,8 +873,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         }
       }
 
+      // A rival the fighter cannot walk up to is no rival at all: such an order is
+      // given again on every pass forever, and the camps the army could take would
+      // wait untaken behind it.
       const rivalUnit = closestTo(unit, aliveUnits.filter(
-        (other) => other.id !== unit.id && isEnemy(unit, other, currentDiplomacy),
+        (other) => other.id !== unit.id &&
+          isEnemy(unit, other, currentDiplomacy) &&
+          canReachTarget(unit, other, aliveEntities),
       ));
 
       // Roads to camps are walked only once there is nobody left to fight: a hundred
@@ -853,21 +898,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
-  const pickAiWeapon = (
-    building: Building,
-    stock: ResourceStock,
-  ): WeaponType | undefined => {
-    const weapons = allowedWeaponsForBuilding(building);
-    const preferred = defaultWeapon(
-      building.color,
-      building.spawnType === 'water',
-    );
-    const ordered = weapons.includes(preferred)
-      ? [preferred, ...weapons.filter(item => item !== preferred)]
-      : [...weapons];
-    return ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
-  };
-
   const recruitAiUnits = () => {
     if (isEditing.value || gameStatus.value !== 'running') return;
     const occupied = plannedEntities();
@@ -884,7 +914,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
           producerCount(entities.value, entity.id) < PRODUCER_LIMIT,
       );
       for (const building of buildings) {
-        const weapon = pickAiWeapon(building, stock);
+        const weapon = affordableWeapon(building, stock);
         if (!weapon) continue;
         const terrain = building.spawnType ?? 'land';
         if (!findSpawnPosition(occupied, building, terrain)) continue;
@@ -1194,7 +1224,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     // base.
     // The loop freezes the queue once the outcome is known, so orders clicked on
     // the victory screen would otherwise hit the fresh scenario all at once.
-    if (gameStatus.value === 'won' || gameStatus.value === 'lost') {
+    if (finishedStatuses.includes(gameStatus.value)) {
       store.dispatch('game/discardEvents');
       factions.value.forEach(faction => {
         const occupied = plannedEntities();
