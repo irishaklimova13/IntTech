@@ -1,17 +1,8 @@
-import {
-  BUILDING_COSTS,
-  UNIT_COSTS,
-  missingCost,
-  spendCost,
-} from '../resources/costs';
+import { BUILDING_COSTS, UNIT_COSTS, missingCost, spendCost } from '../resources/costs';
 import { defaultWeapon } from '../combat/weapons';
 import type { GameEvent } from '../../store/game';
 
-import {
-  canTraverseTerrain,
-  findNearestTerrainTile,
-  isInsideMap,
-} from '../map/terrain';
+import { canTraverseTerrain, findNearestTerrainTile, isInsideMap } from '../map/terrain';
 
 import {
   isWorker,
@@ -23,21 +14,11 @@ import {
   type Unit,
 } from '../entities/entities';
 
-import {
-  buildingFootprintsOverlap,
-  distanceFromBuildingFootprint,
-} from '../entities/buildings';
+import { buildingFootprintsOverlap, distanceFromBuildingFootprint } from '../entities/buildings';
 
-import {
-  requestBoard,
-  disembark,
-  updateTransports,
-} from '../movement/transports';
+import { requestBoard, disembark, updateTransports } from '../movement/transports';
 
-import {
-  canAddEntity,
-  resolveEntityCollisions,
-} from '../movement/collision';
+import { canAddEntity, canPlaceUnit, resolveEntityCollisions } from '../movement/collision';
 
 import {
   spawnFromBuilding,
@@ -85,19 +66,12 @@ const DETOUR_ANGLES = [
   Math.PI * 0.65,
 ];
 
-const findUnit = (entities: Entity[], id: string) => {
-  return entities.find(
-    (entity): entity is Unit =>
-      entity.kind === 'unit' && entity.id === id,
-  );
-};
+const findUnit = (entities: Entity[], id: string) =>
+  entities.find((entity): entity is Unit => entity.kind === 'unit' && entity.id === id);
 
-const findBuilding = (entities: Entity[], id: string) => {
-  return entities.find(
-    (entity): entity is Building =>
-      entity.kind === 'building' && entity.id === id,
-  );
-};
+const findBuilding = (entities: Entity[], id: string) =>
+  entities.find((entity): entity is Building =>
+    entity.kind === 'building' && entity.id === id);
 
 const isNearBuilding = (
   x: number,
@@ -118,14 +92,9 @@ const isBlockedFor = (
   x: number,
   y: number,
 ): boolean => {
-  if (
-    !isInsideMap(x, y) ||
-    !canTraverseTerrain(x, y, movementType)
-  ) {
-    return true;
-  }
-
-  return isNearBuilding(x, y, entities);
+  return !isInsideMap(x, y) ||
+    !canTraverseTerrain(x, y, movementType) ||
+    isNearBuilding(x, y, entities);
 };
 
 const findUnitPath = (
@@ -139,38 +108,14 @@ const findUnitPath = (
     target.x,
     target.y,
     (x, y) => {
-      if (!canTraverseTerrain(x, y, unit.movementType)) {
-        return true;
-      }
+      if (!canTraverseTerrain(x, y, unit.movementType)) return true;
 
-      const isTarget =
-        x === Math.round(target.x) &&
-        y === Math.round(target.y);
+      const isTarget = x === Math.round(target.x) && y === Math.round(target.y);
+      const isStart = x === Math.round(unit.x) && y === Math.round(unit.y);
 
-      const isStart =
-        x === Math.round(unit.x) &&
-        y === Math.round(unit.y);
-
-      if (
-        isTarget &&
-        !isNearBuilding(target.x, target.y, entities)
-      ) {
-        return false;
-      }
-
-      if (
-        isStart &&
-        !isNearBuilding(unit.x, unit.y, entities)
-      ) {
-        return false;
-      }
-
-      return isBlockedFor(
-        entities,
-        unit.movementType,
-        x,
-        y,
-      );
+      if (isTarget && !isNearBuilding(target.x, target.y, entities)) return false;
+      if (isStart && !isNearBuilding(unit.x, unit.y, entities)) return false;
+      return isBlockedFor(entities, unit.movementType, x, y);
     },
   );
 };
@@ -183,13 +128,8 @@ const executeCombatCommand = (
 ): boolean => {
   switch (command.type) {
     case 'ATTACK': {
-      const target = entities.find(
-        (entity) => entity.id === command.targetId,
-      );
-
-      return target
-        ? combat.attack(unit, target)
-        : false;
+      const target = entities.find(entity => entity.id === command.targetId);
+      return target ? combat.attack(unit, target) : false;
     }
 
     case 'HEAL':
@@ -203,21 +143,15 @@ const executeCombatCommand = (
   }
 };
 
-const startMoveCommand = (
+const startCommand = (
   unit: Unit,
   command: ICommand,
   entities: Entity[],
   combat?: Combat,
 ): void => {
   if (combat) {
-    const accepted = executeCombatCommand(
-      unit,
-      command,
-      entities,
-      combat,
-    );
-
-    unit.activeCommand = accepted ? command : null;
+    unit.activeCommand = executeCombatCommand(unit, command, entities, combat)
+      ? command : null;
     return;
   }
 
@@ -229,51 +163,15 @@ const startMoveCommand = (
   }
 };
 
-const startNextQueuedCommand = (
-  unit: Unit,
-  entities: Entity[],
-  combat?: Combat,
-): void => {
-  const supportedCommands = [
-    'MOVE',
-    'ATTACK_MOVE',
-    'ATTACK',
-    'HEAL',
-  ];
-
-  while (!unit.activeCommand && unit.commandsQueue.length > 0) {
-    const nextCommand = unit.commandsQueue.shift()!;
-
-    if (supportedCommands.includes(nextCommand.type)) {
-      startMoveCommand(
-        unit,
-        nextCommand,
-        entities,
-        combat,
-      );
+const finishCommandIfNeeded = (unit: Unit, entities: Entity[], combat?: Combat): void => {
+  if (unit.path.length || combat?.isBusy(unit.id)) return;
+  unit.activeCommand = null;
+  while (!unit.activeCommand && unit.commandsQueue.length) {
+    const next = unit.commandsQueue.shift()!;
+    if (['MOVE', 'ATTACK_MOVE', 'ATTACK', 'HEAL'].includes(next.type)) {
+      startCommand(unit, next, entities, combat);
     }
-
-    // Skip unsupported or invalid commands.
   }
-};
-
-const finishMoveCommandIfNeeded = (
-  unit: Unit,
-  entities: Entity[],
-  combat?: Combat,
-): void => {
-  if (
-    unit.path.length > 0 ||
-    combat?.isBusy(unit.id)
-  ) {
-    return;
-  }
-
-  if (unit.activeCommand) {
-    unit.activeCommand = null;
-  }
-
-  startNextQueuedCommand(unit, entities, combat);
 };
 
 const isBuildingPositionFree = (
@@ -285,8 +183,6 @@ const isBuildingPositionFree = (
   const candidate = { ...building, x, y };
   const size = Math.max(1, Math.round(building.sizeTiles));
 
-  // Buildings occupy a sizeTiles × sizeTiles footprint, not just one tile.
-  // Keep the entire footprint inside the playable map.
   if (
     !isInsideMap(x, y) ||
     !isInsideMap(x + size - 1, y + size - 1)
@@ -295,134 +191,31 @@ const isBuildingPositionFree = (
   }
 
   return entities.every((entity) => {
-    if (entity.id === building.id) {
-      return true;
-    }
-
-    if (entity.kind === 'building') {
-      return !buildingFootprintsOverlap(
-        candidate,
-        entity,
-        1,
-      );
-    }
-
-    return (
-      distanceFromBuildingFootprint(
-        entity.x,
-        entity.y,
-        candidate,
-      ) >= UNIT_SEPARATION
-    );
+    if (entity.id === building.id) return true;
+    if (entity.kind === 'building') return !buildingFootprintsOverlap(candidate, entity, 1);
+    return distanceFromBuildingFootprint(entity.x, entity.y, candidate) >= UNIT_SEPARATION;
   });
 };
 
-const isUnitPositionFree = (
-  unit: Unit,
-  x: number,
-  y: number,
-  entities: Entity[],
-): boolean => {
-  if (
-    !isInsideMap(Math.round(x), Math.round(y)) ||
-    !canTraverseTerrain(x, y, unit.movementType)
-  ) {
-    return false;
-  }
-
-  return entities.every((entity) => {
-    if (entity.id === unit.id) {
-      return true;
-    }
-
-    if (entity.kind === 'unit') {
-      if (entity.transportId) {
-        return true;
-      }
-
-      return (
-        Math.hypot(x - entity.x, y - entity.y) >=
-        UNIT_SEPARATION - EPSILON
-      );
-    }
-
-    return (
-      distanceFromBuildingFootprint(x, y, entity) >=
-      UNIT_SEPARATION - EPSILON
-    );
-  });
+const addEntity = (entities: Entity[], entity: Entity): boolean => {
+  if (!canAddEntity(entity, entities)) return false;
+  entities.push(cloneFrameEntity(entity, false));
+  return true;
 };
 
-const addEntity = (
+const removeOrDamage = (
   entities: Entity[],
-  entity: Entity,
+  event: Extract<GameEvent, { type: 'ENTITY_REMOVED' | 'DAMAGE_REQUESTED' }>,
 ): void => {
-  if (!canAddEntity(entity, entities)) {
-    return;
+  const index = entities.findIndex(entity => entity.id === event.entityId);
+  if (index < 0) return;
+  if (event.type === 'DAMAGE_REQUESTED') {
+    if (!Number.isFinite(event.amount) || event.amount < 0) return;
+    const entity = entities[index];
+    entity.health -= event.amount;
+    if (entity.health > 0) return;
   }
-
-  entities.push(
-    restoreEntityCharacteristics({
-      ...entity,
-
-      ...(
-        entity.kind === 'unit' && entity.worker
-          ? {
-              worker: {
-                ...entity.worker,
-                cargo: { ...entity.worker.cargo },
-              },
-            }
-          : {}
-      ),
-
-      path: entity.path.map((point) => ({ ...point })),
-      commandsQueue: entity.commandsQueue.map(
-        (command) => ({ ...command }),
-      ),
-      activeCommand: entity.activeCommand
-        ? { ...entity.activeCommand }
-        : null,
-    }),
-  );
-};
-
-const removeEntity = (
-  entities: Entity[],
-  entityId: string,
-): void => {
-  const index = entities.findIndex(
-    (entity) => entity.id === entityId,
-  );
-
-  if (index !== -1) {
-    entities.splice(index, 1);
-  }
-};
-
-const applyDamage = (
-  entities: Entity[],
-  entityId: string,
-  amount: number,
-): void => {
-  const index = entities.findIndex(
-    (entity) => entity.id === entityId,
-  );
-
-  if (
-    index === -1 ||
-    !Number.isFinite(amount) ||
-    amount < 0
-  ) {
-    return;
-  }
-
-  const entity = entities[index]!;
-  entity.health -= amount;
-
-  if (entity.health <= 0) {
-    entities.splice(index, 1);
-  }
+  entities.splice(index, 1);
 };
 
 const isRallyPositionOccupied = (
@@ -432,39 +225,16 @@ const isRallyPositionOccupied = (
   y: number,
 ): boolean => {
   return entities.some((entity) => {
-    if (entity.id === unit.id) {
-      return false;
-    }
-
+    if (entity.id === unit.id) return false;
     if (entity.kind === 'building') {
-      return (
-        distanceFromBuildingFootprint(x, y, entity) <
-        UNIT_SEPARATION
-      );
+      return distanceFromBuildingFootprint(x, y, entity) < UNIT_SEPARATION;
     }
-
-    if (entity.transportId) {
-      return false;
-    }
-
-    const distance = Math.hypot(
-      entity.x - x,
-      entity.y - y,
-    );
-
-    if (distance < 0.85) {
-      return true;
-    }
+    if (entity.transportId) return false;
+    if (Math.hypot(entity.x - x, entity.y - y) < 0.85) return true;
 
     const destination = entity.path.at(-1);
-
-    return (
-      destination !== undefined &&
-      Math.hypot(
-        destination.x - x,
-        destination.y - y,
-      ) < 0.85
-    );
+    return destination !== undefined &&
+      Math.hypot(destination.x - x, destination.y - y) < 0.85;
   });
 };
 
@@ -473,9 +243,7 @@ const isAllowedSpawnBuilding = (
   resources?: FrameResources,
   requesterFactionId?: FactionId,
 ): boolean => {
-  if (building.factionId === undefined) {
-    return false;
-  }
+  if (building.factionId === undefined) return false;
 
   if (
     resources?.factionIds &&
@@ -497,9 +265,7 @@ const canPlaceBuildingOnTerrain = (building: Building): boolean => {
     for (let dy = 0; dy < size; dy++) {
       const x = building.x + dx;
       const y = building.y + dy;
-      if (!isInsideMap(x, y) || !canTraverseTerrain(x, y, 'land')) {
-        return false;
-      }
+      if (!isInsideMap(x, y) || !canTraverseTerrain(x, y, 'land')) return false;
     }
   }
   return true;
@@ -532,11 +298,10 @@ const purchaseEntity = (
     return;
   }
   const validTerrain = entity.kind !== 'building' || canPlaceBuildingOnTerrain(entity);
-  if (!validTerrain || !canAddEntity(entity, entities)) {
+  if (!validTerrain || !addEntity(entities, entity)) {
     resources?.report?.('Нельзя разместить объект в этом месте.');
     return;
   }
-  addEntity(entities, entity);
   spendCost(stock, cost);
   resources?.report?.('');
 };
@@ -552,9 +317,7 @@ const handleSpawnRequest = (
     event.buildingId,
   );
 
-  if (!building || !isAllowedSpawnBuilding(building, resources, event.factionId)) {
-    return;
-  }
+  if (!building || !isAllowedSpawnBuilding(building, resources, event.factionId)) return;
 
   const report =
     event.factionId === undefined || event.factionId === resources?.playerFactionId
@@ -597,9 +360,7 @@ const handleSpawnRequest = (
 
   combat.effect(building.id).smoke = 1.5;
 
-  if (!building.rallyPoint) {
-    return;
-  }
+  if (!building.rallyPoint) return;
 
   const point = findNearestTerrainTile(
     building.rallyPoint.x,
@@ -618,43 +379,40 @@ const handleSpawnRequest = (
   }
 };
 
-const handleAttackOrHealRequest = (
-  entities: Entity[],
-  event: Extract<
-    GameEvent,
-    { type: 'ATTACK_REQUESTED' | 'HEAL_REQUESTED' }
-  >,
-  combat?: Combat,
-): void => {
-  const unit = findUnit(entities, event.entityId);
+type OrderEvent = Extract<GameEvent, {
+  type: 'MOVE_REQUESTED' | 'ATTACK_REQUESTED' | 'HEAL_REQUESTED';
+}>;
 
-  if (!unit || !combat) {
+const issueOrder = (entities: Entity[], event: OrderEvent, combat?: Combat): void => {
+  const unit = entities.find(item => item.id === event.entityId);
+  if (!unit) return;
+
+  if (unit.kind === 'building') {
+    if (event.type !== 'MOVE_REQUESTED') return;
+    const x = Math.round(event.target.x);
+    const y = Math.round(event.target.y);
+    if (isBuildingPositionFree(unit, x, y, entities)) unit.path = [{ x, y }];
     return;
   }
 
-  const command: ICommand =
-    event.type === 'ATTACK_REQUESTED'
-      ? {
-          type: 'ATTACK',
-          x: 0,
-          y: 0,
-          targetId: event.targetId,
-        }
-      : {
-          type: 'HEAL',
-          x: unit.x,
-          y: unit.y,
-        };
+  let command: ICommand;
+  if (event.type === 'MOVE_REQUESTED') {
+    if (unit.transportId) return;
+    if (isWorker(unit) && unit.worker.state !== 'idle') cancelGathering(unit);
+    delete unit.boardingTargetId;
+    command = {
+      type: event.attackMove ? 'ATTACK_MOVE' : 'MOVE',
+      x: event.target.x,
+      y: event.target.y,
+    };
+  } else {
+    if (!combat) return;
+    command = event.type === 'ATTACK_REQUESTED'
+      ? { type: 'ATTACK', x: 0, y: 0, targetId: event.targetId }
+      : { type: 'HEAL', x: unit.x, y: unit.y };
+  }
 
-  const shouldQueue =
-    event.queued &&
-    (
-      unit.activeCommand ||
-      unit.path.length ||
-      combat.isBusy(unit.id)
-    );
-
-  if (shouldQueue) {
+  if (event.queued && (unit.activeCommand || unit.path.length || combat?.isBusy(unit.id))) {
     unit.commandsQueue.push(command);
     return;
   }
@@ -662,88 +420,15 @@ const handleAttackOrHealRequest = (
   if (event.type === 'ATTACK_REQUESTED') {
     delete unit.boardingTargetId;
     unit.commandsQueue = [];
-    // Re-issuing an order against the target a fighter is already swinging at must not
-    // discard the prepared blow: cancelling leaves the paid cooldown behind.
-    if (!combat.isAttacking(unit.id, event.targetId)) {
-      combat.cancel(unit);
-    }
+    // Repeating the same attack must preserve the prepared blow.
+    if (combat && !combat.isAttacking(unit.id, event.targetId)) combat.cancel(unit);
+  } else if (event.type === 'MOVE_REQUESTED' && !event.queued) {
+    unit.commandsQueue = [];
+    unit.activeCommand = null;
+    unit.path = [];
   }
-
-  startMoveCommand(unit, command, entities, combat);
+  startCommand(unit, command, entities, combat);
 };
-
-const handleMoveRequest = (
-  entities: Entity[],
-  event: Extract<GameEvent, { type: 'MOVE_REQUESTED' }>,
-  combat?: Combat,
-): void => {
-  const entity = entities.find(
-    (item) => item.id === event.entityId,
-  );
-
-  if (!entity) {
-    return;
-  }
-
-  if (entity.kind === 'building') {
-    const x = Math.round(event.target.x);
-    const y = Math.round(event.target.y);
-
-    if (isBuildingPositionFree(entity, x, y, entities)) {
-      entity.path = [{ x, y }];
-    }
-
-    return;
-  }
-
-  if (entity.transportId) {
-    return;
-  }
-
-  if (isWorker(entity) && entity.worker.state !== 'idle') {
-    cancelGathering(entity);
-  }
-
-  delete entity.boardingTargetId;
-
-  const command: ICommand = {
-    type: event.attackMove ? 'ATTACK_MOVE' : 'MOVE',
-    x: event.target.x,
-    y: event.target.y,
-  };
-
-  if (event.queued) {
-    if (
-      entity.activeCommand !== null ||
-      entity.path.length > 0 ||
-      Boolean(combat?.isBusy(entity.id))
-    ) {
-      entity.commandsQueue.push(command);
-    } else {
-      startMoveCommand(
-        entity,
-        command,
-        entities,
-        combat,
-      );
-    }
-
-    return;
-  }
-
-  // A regular move order replaces the current order.
-  entity.commandsQueue = [];
-  entity.activeCommand = null;
-  entity.path = [];
-
-  startMoveCommand(
-    entity,
-    command,
-    entities,
-    combat,
-  );
-};
-
 
 const applyEvents = (
   entities: Entity[],
@@ -783,14 +468,9 @@ const applyEvents = (
         break;
       }
       case 'RESOURCE_REMOVED': {
-        if (resources) {
-          const index = resources.sources.findIndex(
-            (source) => source.id === event.resourceId,
-          );
-          if (index !== -1) {
-            resources.sources.splice(index, 1);
-          }
-        }
+        if (!resources) break;
+        const index = resources.sources.findIndex(source => source.id === event.resourceId);
+        if (index >= 0) resources.sources.splice(index, 1);
         break;
       }
       case 'GATHER_REQUESTED': {
@@ -805,25 +485,14 @@ const applyEvents = (
         break;
       }
 
-      case 'ENTITY_ADDED': {
-        if (!event.purchase) {
-          addEntity(entities, event.entity);
-          break;
-        }
-        purchaseEntity(entities, event.entity, resources);
+      case 'ENTITY_ADDED':
+        if (event.purchase) purchaseEntity(entities, event.entity, resources);
+        else addEntity(entities, event.entity);
         break;
-      }
 
       case 'ENTITY_REMOVED':
-        removeEntity(entities, event.entityId);
-        break;
-
       case 'DAMAGE_REQUESTED':
-        applyDamage(
-          entities,
-          event.entityId,
-          event.amount,
-        );
+        removeOrDamage(entities, event);
         break;
 
       case 'SPAWN_REQUESTED':
@@ -852,63 +521,35 @@ const applyEvents = (
 
       case 'DISEMBARK_REQUESTED': {
         const boat = findUnit(entities, event.boatId);
-
-        if (boat) {
-          disembark(entities, boat);
-        }
-
+        if (boat) disembark(entities, boat);
         break;
       }
 
       case 'RALLY_REQUESTED': {
-        const building = findBuilding(
-          entities,
-          event.buildingId,
-        );
-
-        if (building) {
-          const point = findNearestTerrainTile(
-            event.target.x,
-            event.target.y,
-            building.spawnType ?? 'land',
-          );
-
-          if (point) {
-            building.rallyPoint = point;
-          }
-        }
-
+        const building = findBuilding(entities, event.buildingId);
+        if (!building) break;
+        const { x, y } = event.target;
+        const point = findNearestTerrainTile(x, y, building.spawnType ?? 'land');
+        if (point) building.rallyPoint = point;
         break;
       }
 
       case 'HOLD_REQUESTED': {
         const unit = findUnit(entities, event.entityId);
-
-        if (unit && isWorker(unit)) {
-          cancelGathering(unit);
-        }
-
-        if (unit && combat) {
-          delete unit.boardingTargetId;
-          combat.hold(unit);
-          unit.commandsQueue = [];
-          unit.activeCommand = null;
-        }
-
+        if (!unit) break;
+        if (isWorker(unit)) cancelGathering(unit);
+        if (!combat) break;
+        delete unit.boardingTargetId;
+        combat.hold(unit);
+        unit.commandsQueue = [];
+        unit.activeCommand = null;
         break;
       }
 
       case 'ATTACK_REQUESTED':
       case 'HEAL_REQUESTED':
-        handleAttackOrHealRequest(
-          entities,
-          event,
-          combat,
-        );
-        break;
-
       case 'MOVE_REQUESTED':
-        handleMoveRequest(entities, event, combat);
+        issueOrder(entities, event, combat);
         break;
     }
   }
@@ -965,7 +606,7 @@ const findSafeUnitStep = (
     : unit.y + (dy / distance) * step;
 
   if (
-    isUnitPositionFree(
+    canPlaceUnit(
       unit,
       directX,
       directY,
@@ -997,7 +638,7 @@ const findSafeUnitStep = (
     const x = unit.x + directionX * step;
     const y = unit.y + directionY * step;
 
-    if (isUnitPositionFree(unit, x, y, entities)) {
+    if (canPlaceUnit(unit, x, y, entities)) {
       avoidance.blocked = 0;
 
       return {
@@ -1062,192 +703,72 @@ const advanceMovement = (
   combat?: Combat,
 ): void => {
   for (const entity of entities) {
-    if (
-      entity.kind === 'unit' &&
-      entity.transportId
-    ) {
-      continue;
+    if (entity.kind === 'unit') {
+      if (entity.transportId) continue;
+      if (!entity.path.length) finishCommandIfNeeded(entity, entities, combat);
     }
 
-    if (
-      entity.kind === 'unit' &&
-      entity.path.length === 0
-    ) {
-      finishMoveCommandIfNeeded(
-        entity,
-        entities,
-        combat,
-      );
-    }
-
-    if (entity.path.length === 0) {
-      continue;
-    }
-
-    let target = entity.path[0]!;
+    let target = entity.path[0];
+    if (!target) continue;
 
     if (entity.kind === 'unit') {
-      // Validate the path after collision displacement.
-      if (
-        !isPathSegmentClear(
-          entity,
-          target,
-          entities,
-        )
-      ) {
-        const destination =
-          entity.path[entity.path.length - 1]!;
-
-        entity.path = findUnitPath(
-          entity,
-          destination,
-          entities,
-        );
-
-        target = entity.path[0]!;
-
-        if (!target) {
-          finishMoveCommandIfNeeded(
-            entity,
-            entities,
-            combat,
-          );
-
-          continue;
-        }
+      // A collision can push a unit off its planned route.
+      if (!isPathSegmentClear(entity, target, entities)) {
+        const destination = entity.path[entity.path.length - 1]!;
+        entity.path = findUnitPath(entity, destination, entities);
+        target = entity.path[0];
       }
-
-      if (
-        isBlockedFor(
-          entities,
-          entity.movementType,
-          target.x,
-          target.y,
-        )
-      ) {
-        entity.path = findUnitPath(
-          entity,
-          target,
-          entities,
-        );
-
-        target = entity.path[0]!;
-
-        if (!target) {
-          finishMoveCommandIfNeeded(
-            entity,
-            entities,
-            combat,
-          );
-
-          continue;
-        }
+      if (target && isBlockedFor(entities, entity.movementType, target.x, target.y)) {
+        entity.path = findUnitPath(entity, target, entities);
+        target = entity.path[0];
+      }
+      if (!target) {
+        finishCommandIfNeeded(entity, entities, combat);
+        continue;
       }
     }
 
     const dx = target.x - entity.x;
     const dy = target.y - entity.y;
     const distance = Math.hypot(dx, dy);
-
-    const speed = entity.kind === 'unit'
-      ? movementSpeed(entity)
-      : entity.speed;
-
+    const speed = entity.kind === 'unit' ? movementSpeed(entity) : entity.speed;
     const step = speed * deltaSeconds;
-
-    const reachedTarget =
-      distance <= step || distance < EPSILON;
+    const reachedTarget = distance <= step || distance < EPSILON;
 
     if (entity.kind === 'unit') {
-      const next = findSafeUnitStep(
-        entity,
-        target,
-        step,
-        entities,
-        deltaSeconds,
-      );
-
+      const next = findSafeUnitStep(entity, target, step, entities, deltaSeconds);
       entity.x = next.x;
       entity.y = next.y;
-
-      if (next.direct && reachedTarget) {
-        entity.path.shift();
-      }
-
-      if (entity.path.length === 0) {
-        finishMoveCommandIfNeeded(
-          entity,
-          entities,
-          combat,
-        );
-      }
-
+      if (next.direct && reachedTarget) entity.path.shift();
+      if (!entity.path.length) finishCommandIfNeeded(entity, entities, combat);
       continue;
     }
 
-    const nextX = reachedTarget
-      ? target.x
-      : entity.x + (dx / distance) * step;
-
-    const nextY = reachedTarget
-      ? target.y
-      : entity.y + (dy / distance) * step;
-
-    if (
-      !isBuildingPositionFree(
-        entity,
-        nextX,
-        nextY,
-        entities,
-      )
-    ) {
+    const nextX = reachedTarget ? target.x : entity.x + (dx / distance) * step;
+    const nextY = reachedTarget ? target.y : entity.y + (dy / distance) * step;
+    if (!isBuildingPositionFree(entity, nextX, nextY, entities)) {
       entity.path = [];
       continue;
     }
 
     entity.x = nextX;
     entity.y = nextY;
-
-    if (reachedTarget) {
-      entity.path.shift();
-    }
+    if (reachedTarget) entity.path.shift();
   }
 };
 
-const cloneFrameEntity = (entity: Entity): Entity => {
-  return restoreEntityCharacteristics({
+const cloneFrameEntity = (entity: Entity, cloneAvoidance = true): Entity =>
+  restoreEntityCharacteristics({
     ...entity,
-
-    ...(
-      entity.kind === 'unit' && entity.avoidance
-        ? { avoidance: { ...entity.avoidance } }
-        : {}
-    ),
-
-    ...(
-      entity.kind === 'unit' && entity.worker
-        ? {
-            worker: {
-              ...entity.worker,
-              cargo: { ...entity.worker.cargo },
-            },
-          }
-        : {}
-    ),
-
-    path: entity.path.map(
-      (point) => ({ ...point }),
-    ),
-
-    commandsQueue: entity.commandsQueue.map(
-      (command) => ({ ...command }),
-    ),
-
-    activeCommand: entity.activeCommand
-      ? { ...entity.activeCommand }
-      : null,
+    ...(cloneAvoidance && entity.kind === 'unit' && entity.avoidance
+      ? { avoidance: { ...entity.avoidance } } : {}),
+    ...(entity.kind === 'unit' && entity.worker
+      ? { worker: { ...entity.worker, cargo: { ...entity.worker.cargo } } }
+      : {}),
+    path: entity.path.map(point => ({ ...point })),
+    commandsQueue: entity.commandsQueue.map(command => ({ ...command })),
+    activeCommand: entity.activeCommand ? { ...entity.activeCommand } : null,
   });
-};
 
 export const advanceFrame = (
   currentEntities: Entity[],
@@ -1257,7 +778,7 @@ export const advanceFrame = (
   resources?: FrameResources,
 ): Entity[] => {
   // Prepare the next frame state.
-  const entities = currentEntities.map(cloneFrameEntity);
+  const entities = currentEntities.map(entity => cloneFrameEntity(entity));
 
   combat?.setEntities(entities);
   combat?.setDiplomacy(resources?.diplomacy);
@@ -1265,10 +786,7 @@ export const advanceFrame = (
   // Process all pending game events.
   applyEvents(entities, pendingEvents, combat, resources);
 
-  const dt = Math.max(
-    0,
-    Math.min(deltaSeconds, MAX_FRAME_DELTA),
-  );
+  const dt = Math.max(0, Math.min(deltaSeconds, MAX_FRAME_DELTA));
 
   // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
@@ -1288,18 +806,10 @@ export const advanceFrame = (
   updateTransports(entities, combat, resources?.diplomacy);
 
   // Update unit presentation using the previous frame.
-  const previous = new Map(
-    currentEntities.map(
-      (entity) => [entity.id, entity],
-    ),
-  );
-
+  const previous = new Map(currentEntities.map(entity => [entity.id, entity]));
   for (const entity of entities) {
     if (entity.kind === 'unit') {
-      updateUnitPose(
-        entity,
-        previous.get(entity.id),
-      );
+      updateUnitPose(entity, previous.get(entity.id));
     }
   }
 

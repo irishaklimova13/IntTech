@@ -1,11 +1,19 @@
-const PROJECTILE_DURATION = 0.2;
-const DEATH_DURATION = 15;
-const ULTIMATE_DURATION = 0.22;
-const HIT_DURATION = 0.6;
 export interface CombatVisualEvent {
-  kind: 'hit' | 'death' | 'ultimate' | 'projectile'; ultimate?: boolean; fromX?: number; fromY?: number; x: number; y: number; color: string;
+  kind: 'hit' | 'death' | 'ultimate' | 'projectile';
+  ultimate?: boolean;
+  fromX?: number;
+  fromY?: number;
+  x: number;
+  y: number;
+  color: string;
 }
-export interface CombatVisual extends CombatVisualEvent { id: number; ttl: number; duration: number }
+export interface CombatVisual extends CombatVisualEvent {
+  id: number;
+  ttl: number;
+  duration: number
+}
+
+const durations = { projectile: 0.2, death: 15, ultimate: 0.22, hit: 0.6 };
 
 export function createCombatVisuals(items: CombatVisual[]) {
   let sequence = 0;
@@ -16,13 +24,7 @@ export function createCombatVisuals(items: CombatVisual[]) {
         const splash = items.findIndex(e => e.kind !== 'death');
         items.splice(splash < 0 ? 0 : splash, 1);
       }
-      const duration = event.kind === 'projectile'
-        ? PROJECTILE_DURATION
-        : event.kind === 'death'
-          ? DEATH_DURATION
-          : event.kind === 'ultimate'
-            ? ULTIMATE_DURATION
-            : HIT_DURATION;
+      const duration = durations[event.kind];
       items.push({ ...event, id: ++sequence, ttl: duration, duration });
     },
     tick(dt: number) {

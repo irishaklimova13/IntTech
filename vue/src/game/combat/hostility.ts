@@ -1,6 +1,6 @@
 import {
-  areFactionsAllied,
-  areFactionsRivals,
+  getFactionRelation,
+  type FactionRelation,
   type FactionRelations,
 } from '../diplomacy/relations';
 import { distanceFromBuildingFootprint } from '../entities/buildings';
@@ -16,104 +16,38 @@ export interface CombatDiplomacy {
 const isValidFactionId = (id: number): boolean =>
   Number.isInteger(id) && id > 0;
 
-const hasRegisteredFaction = (
-  diplomacy: CombatDiplomacy,
-  id: number,
-): boolean => diplomacy.factions.some((faction) => faction.id === id);
-
-const hasUnknownFaction = (
+const entityRelation = (
   first: Entity,
   second: Entity,
   diplomacy?: CombatDiplomacy,
-): boolean => {
-  if (!diplomacy) {
-    return false;
+): FactionRelation | undefined => {
+  if (first.id === second.id) return 'allied';
+
+  const a = first.factionId;
+  const b = second.factionId;
+  if (a !== undefined && b !== undefined) {
+    if (diplomacy) return getFactionRelation(diplomacy.factionRelations, diplomacy.factions, a, b);
+    if (!isValidFactionId(a) || !isValidFactionId(b)) return undefined;
+    return a === b ? 'allied' : 'rival';
   }
 
-  return (
-    (first.factionId !== undefined &&
-      !hasRegisteredFaction(diplomacy, first.factionId)) ||
-    (second.factionId !== undefined &&
-      !hasRegisteredFaction(diplomacy, second.factionId))
-  );
+  const knownId = a ?? b;
+  if (diplomacy && knownId !== undefined &&
+      !diplomacy.factions.some(faction => faction.id === knownId)) return undefined;
+
+  return (first.groupId ?? first.color) === (second.groupId ?? second.color)
+    ? 'allied'
+    : 'rival';
 };
 
-export const isEnemy = (
-  first: Entity,
-  second: Entity,
-  diplomacy?: CombatDiplomacy,
-): boolean => {
-  if (first.id === second.id) {
-    return false;
-  }
+export const isEnemy = (first: Entity, second: Entity, diplomacy?: CombatDiplomacy) =>
+  entityRelation(first, second, diplomacy) === 'rival';
 
-  if (hasUnknownFaction(first, second, diplomacy)) {
-    return false;
-  }
-
-  if (first.factionId !== undefined && second.factionId !== undefined) {
-    if (diplomacy) {
-      return areFactionsRivals(
-        diplomacy.factionRelations,
-        diplomacy.factions,
-        first.factionId,
-        second.factionId,
-      );
-    }
-
-    if (
-      !isValidFactionId(first.factionId) ||
-      !isValidFactionId(second.factionId)
-    ) {
-      return false;
-    }
-
-    return first.factionId !== second.factionId;
-  }
-
-  return (first.groupId ?? first.color) !== (second.groupId ?? second.color);
-};
-
-export const isFriendly = (
-  first: Entity,
-  second: Entity,
-  diplomacy?: CombatDiplomacy,
-): boolean => {
-  if (first.id === second.id) {
-    return true;
-  }
-
-  if (hasUnknownFaction(first, second, diplomacy)) {
-    return false;
-  }
-
-  if (first.factionId !== undefined && second.factionId !== undefined) {
-    if (diplomacy) {
-      return areFactionsAllied(
-        diplomacy.factionRelations,
-        diplomacy.factions,
-        first.factionId,
-        second.factionId,
-      );
-    }
-
-    if (
-      !isValidFactionId(first.factionId) ||
-      !isValidFactionId(second.factionId)
-    ) {
-      return false;
-    }
-
-    return first.factionId === second.factionId;
-  }
-
-  return (first.groupId ?? first.color) === (second.groupId ?? second.color);
-};
+export const isFriendly = (first: Entity, second: Entity, diplomacy?: CombatDiplomacy) =>
+  entityRelation(first, second, diplomacy) === 'allied';
 
 export const entityCenter = (entity: Entity): Point => {
-  if (entity.kind !== 'building') {
-    return { x: entity.x, y: entity.y };
-  }
+  if (entity.kind !== 'building') return { x: entity.x, y: entity.y };
 
   const offset = (entity.sizeTiles - 1) / 2;
   return {

@@ -1,8 +1,6 @@
+import { buildingOccupiesTile, distanceFromBuildingFootprint } from '../entities/buildings';
 import {
-  buildingOccupiesTile,
-  distanceFromBuildingFootprint,
-} from '../entities/buildings';
-import {
+  createFighter,
   createUnit,
   createWorker,
   type Building,
@@ -14,7 +12,7 @@ import {
 import { canTraverseTerrain, isInsideMap } from '../map/terrain';
 import { canAddEntity } from '../movement/collision';
 import type { Point } from '../movement/pathfinding';
-import { LAND_WEAPONS, WEAPONS, type WeaponType } from './weapons';
+import { LAND_WEAPONS, type WeaponType } from './weapons';
 
 export const buildingContains = buildingOccupiesTile;
 
@@ -44,13 +42,9 @@ export const canSpawnWorkerFromBuilding = (building: Building): boolean =>
 export const allowedWeaponsForBuilding = (
   building: Building,
 ): readonly WeaponType[] => {
-  if (isWaterProducer(building)) {
-    return ['harpoon'];
-  }
+  if (isWaterProducer(building)) return ['harpoon'];
 
-  if (!canSpawnCombatFromBuilding(building)) {
-    return [];
-  }
+  if (!canSpawnCombatFromBuilding(building)) return [];
 
   return LAND_WEAPONS;
 };
@@ -60,17 +54,11 @@ export const canBuildingSpawn = (
   role: UnitRole = 'combat',
   weapon?: WeaponType,
 ): boolean => {
-  if (role === 'worker') {
-    return canSpawnWorkerFromBuilding(building);
-  }
+  if (role === 'worker') return canSpawnWorkerFromBuilding(building);
 
-  if (!canSpawnCombatFromBuilding(building)) {
-    return false;
-  }
+  if (!canSpawnCombatFromBuilding(building)) return false;
 
-  if (isWaterProducer(building)) {
-    return true;
-  }
+  if (isWaterProducer(building)) return true;
 
   return weapon !== 'harpoon';
 };
@@ -92,9 +80,7 @@ const isSpawnTileOccupied = (
       );
     }
 
-    if (entity.transportId) {
-      return false;
-    }
+    if (entity.transportId) return false;
 
     return Math.hypot(entity.x - point.x, entity.y - point.y) < UNIT_SPAWN_CLEARANCE;
   });
@@ -141,54 +127,30 @@ export function spawnFromBuilding(
   weapon?: WeaponType,
   role: UnitRole = 'combat',
 ): Unit | null {
-  if (!entities.includes(building) || building.hp <= 0) {
-    return null;
-  }
+  if (!entities.includes(building) || building.hp <= 0) return null;
 
-  if (producerCount(entities, building.id) >= PRODUCER_LIMIT) {
-    return null;
-  }
+  if (producerCount(entities, building.id) >= PRODUCER_LIMIT) return null;
 
-  if (!canBuildingSpawn(building, role, weapon)) {
-    return null;
-  }
+  if (!canBuildingSpawn(building, role, weapon)) return null;
 
   const movement = building.spawnType ?? 'land';
   const position = findSpawnPosition(entities, building, movement);
 
-  if (!position) {
-    return null;
-  }
+  if (!position) return null;
 
   const chosenWeapon = resolveSpawnWeapon(building, weapon);
-  const spec = chosenWeapon ? WEAPONS[chosenWeapon] : undefined;
-
+  const { x, y } = position;
   const unit = role === 'worker'
-    ? createWorker(position.x, position.y, building.color)
-    : createUnit(
-        position.x,
-        position.y,
-        building.color,
-        movement,
-        spec
-          ? {
-              weapon: chosenWeapon,
-              strength: spec.strength,
-              maxHealth: spec.health,
-              health: spec.health,
-              movementSpeed: spec.speed,
-              attackSpeed: spec.attackSpeed,
-            }
-          : {},
-      );
+    ? createWorker(x, y, building.color)
+    : chosenWeapon
+      ? createFighter(x, y, building.color, chosenWeapon)
+      : createUnit(x, y, building.color, movement);
 
   unit.groupId = building.groupId;
   unit.factionId = building.factionId;
   unit.producerId = building.id;
 
-  if (!canAddEntity(unit, entities)) {
-    return null;
-  }
+  if (!canAddEntity(unit, entities)) return null;
 
   entities.push(unit);
   return unit;

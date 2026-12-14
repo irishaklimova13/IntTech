@@ -1,11 +1,6 @@
 import { canReachTarget } from '../combat/attackPositions';
 import { combatDistance, isEnemy, type CombatDiplomacy } from '../combat/hostility';
-import {
-  isWorker,
-  type Building,
-  type Entity,
-  type Unit,
-} from '../entities/entities';
+import { isWorker, type Building, type Entity, type Unit } from '../entities/entities';
 
 export interface TargetOrder {
   entityId: string;
@@ -15,12 +10,18 @@ export interface TargetOrder {
 const CACHE_SECONDS = 4;
 const CACHE_LIMIT = 400;
 
-const closestTo = (
-  unit: Unit,
-  candidates: Entity[],
-): Entity | undefined => candidates
-  .slice()
-  .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second))[0];
+const closestTo = (unit: Unit, candidates: Entity[]): Entity | undefined => {
+  let nearest: Entity | undefined;
+  let bestDistance = Infinity;
+  for (const candidate of candidates) {
+    const distance = combatDistance(unit, candidate);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      nearest = candidate;
+    }
+  }
+  return nearest;
+};
 
 /**
  * Scenario AI: every enemy fighter is given somebody to attack; the orders come back
@@ -40,9 +41,7 @@ export const createTargetSelector = (playerFactionId: () => number) => {
       `${Math.round(unit.x)},${Math.round(unit.y)}>${camp.id}@${camp.x},${camp.y}`;
     const known = sieges.get(key);
 
-    if (known && known.until > now) {
-      return known.ok;
-    }
+    if (known && known.until > now) return known.ok;
 
     if (sieges.size > CACHE_LIMIT) {
       sieges.clear();
@@ -77,9 +76,7 @@ export const createTargetSelector = (playerFactionId: () => number) => {
 
       if (unit.activeCommand?.type === 'ATTACK' && unit.activeCommand.targetId) {
         const held = alive.find((entity) => entity.id === unit.activeCommand?.targetId);
-        if (held && isEnemy(unit, held, diplomacy)) {
-          continue;
-        }
+        if (held && isEnemy(unit, held, diplomacy)) continue;
       }
 
       // A rival nobody can walk up to is skipped: camps must not wait behind an

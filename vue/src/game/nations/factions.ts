@@ -69,9 +69,7 @@ const generateFactionColor = (id: FactionId): string => {
   const index = id - firstAdditionalFactionId;
   const predefinedColor = additionalColors[index];
 
-  if (predefinedColor !== undefined) {
-    return predefinedColor;
-  }
+  if (predefinedColor !== undefined) return predefinedColor;
 
   const hue = (index * GOLDEN_ANGLE) % 360;
 

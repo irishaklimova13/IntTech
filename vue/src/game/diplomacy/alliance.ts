@@ -1,11 +1,7 @@
 
 import type { Entity } from '../entities/entities';
 import type { Faction, FactionId } from '../nations/types';
-import {
-  areFactionsAllied,
-  areFactionsRivals,
-  type FactionRelations,
-} from './relations';
+import { areFactionsAllied, areFactionsRivals, type FactionRelations } from './relations';
 import { getFactionStrength } from './strength';
 
 export type AllianceReason =

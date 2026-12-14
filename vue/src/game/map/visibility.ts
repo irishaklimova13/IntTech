@@ -1,6 +1,6 @@
 import type { Building, Entity } from '../entities/entities';
 import type { FactionId } from '../nations/types';
-import type { MapModel } from './mapModel';
+import { getTileIndex, type MapModel } from './mapModel';
 
 export enum TileVisibility {
   Unknown = 0,
@@ -27,30 +27,7 @@ export const createVisibilityMap = (
   return new Uint8Array(map.size * map.size);
 };
 
-export const getTileIndex = (
-  map: MapModel,
-  x: number,
-  y: number,
-): number => {
-  const tileX = Math.round(x);
-  const tileY = Math.round(y);
-  const { minX, maxX, minY, maxY } = map.bounds;
-
-  if (!Number.isFinite(tileX) || !Number.isFinite(tileY)) {
-    return -1;
-  }
-
-  if (
-    tileX < minX ||
-    tileX > maxX ||
-    tileY < minY ||
-    tileY > maxY
-  ) {
-    return -1;
-  }
-
-  return (tileX - minX) * map.size + tileY - minY;
-};
+export { getTileIndex } from './mapModel';
 
 export const getTileVisibility = (
   map: MapModel,
@@ -60,9 +37,7 @@ export const getTileVisibility = (
 ): TileVisibility => {
   const index = getTileIndex(map, x, y);
 
-  if (index < 0) {
-    return TileVisibility.Unknown;
-  }
+  if (index < 0) return TileVisibility.Unknown;
 
   return visibility[index] ?? TileVisibility.Unknown;
 };
@@ -70,17 +45,11 @@ export const getTileVisibility = (
 export const getVisionRadius = (
   entity: Entity,
 ): number => {
-  if (entity.kind === 'building') {
-    return BUILDING_VISION_RADIUS[entity.typeId] ?? 3;
-  }
+  if (entity.kind === 'building') return BUILDING_VISION_RADIUS[entity.typeId] ?? 3;
 
-  if (entity.role === 'worker') {
-    return WORKER_VISION_RADIUS;
-  }
+  if (entity.role === 'worker') return WORKER_VISION_RADIUS;
 
-  if (entity.movementType === 'water') {
-    return WATER_UNIT_VISION_RADIUS;
-  }
+  if (entity.movementType === 'water') return WATER_UNIT_VISION_RADIUS;
 
   return UNIT_VISION_RADIUS;
 };
@@ -106,9 +75,7 @@ const revealArea = (
       const dx = x - centerX;
       const dy = y - centerY;
 
-      if (dx * dx + dy * dy > radiusSquared) {
-        continue;
-      }
+      if (dx * dx + dy * dy > radiusSquared) continue;
 
       const index = getTileIndex(map, x, y);
 
@@ -119,32 +86,6 @@ const revealArea = (
   }
 };
 
-const revealEntityArea = (
-  map: MapModel,
-  visibility: VisibilityMap,
-  entity: Entity,
-): void => {
-  const radius = getVisionRadius(entity);
-
-  if (entity.kind === 'unit') {
-    revealArea(map, visibility, entity.x, entity.y, radius);
-    return;
-  }
-
-  const offset = (entity.sizeTiles - 1) / 2;
-
-  const centerX = Math.round(entity.x) + offset;
-  const centerY = Math.round(entity.y) + offset;
-
-  revealArea(
-    map,
-    visibility,
-    centerX,
-    centerY,
-    radius,
-  );
-};
-
 export const calculateVisibility = (
   map: MapModel,
   entities: readonly Entity[],
@@ -153,19 +94,21 @@ export const calculateVisibility = (
   const visibility = createVisibilityMap(map);
 
   for (const entity of entities) {
-    if (entity.factionId !== factionId) {
-      continue;
-    }
+    if (entity.factionId !== factionId) continue;
 
-    if (entity.hp <= 0) {
-      continue;
-    }
+    if (entity.hp <= 0) continue;
 
-    if (entity.kind === 'unit' && entity.transportId) {
-      continue;
-    }
+    if (entity.kind === 'unit' && entity.transportId) continue;
 
-    revealEntityArea(map, visibility, entity);
+    const radius = getVisionRadius(entity);
+    if (entity.kind === 'unit') {
+      revealArea(map, visibility, entity.x, entity.y, radius);
+    } else {
+      const offset = (entity.sizeTiles - 1) / 2;
+      const x = Math.round(entity.x) + offset;
+      const y = Math.round(entity.y) + offset;
+      revealArea(map, visibility, x, y, radius);
+    }
   }
 
   return visibility;
@@ -193,16 +136,7 @@ export const isBuildingVisible = (
 
   for (let dx = 0; dx < building.sizeTiles; dx++) {
     for (let dy = 0; dy < building.sizeTiles; dy++) {
-      if (
-        isTileVisible(
-          map,
-          visibility,
-          left + dx,
-          top + dy,
-        )
-      ) {
-        return true;
-      }
+      if (isTileVisible(map, visibility, left + dx, top + dy)) return true;
     }
   }
 
@@ -214,13 +148,9 @@ export const isEntityVisible = (
   visibility: VisibilityMap,
   entity: Entity,
 ): boolean => {
-  if (entity.kind === 'building') {
-    return isBuildingVisible(map, visibility, entity);
-  }
+  if (entity.kind === 'building') return isBuildingVisible(map, visibility, entity);
 
-  if (entity.transportId) {
-    return false;
-  }
+  if (entity.transportId) return false;
 
   return isTileVisible(
     map,

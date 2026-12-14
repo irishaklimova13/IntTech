@@ -1,13 +1,5 @@
-import {
-  isWorker,
-  type Entity,
-  type Unit,
-  type PathNode,
-} from '../entities/entities';
-import {
-  WORKER_GATHER_RATE,
-  WORKER_CARGO_CAPACITY,
-} from '../entities/unitTypes';
+import { isWorker, type Entity, type Unit, type PathNode } from '../entities/entities';
+import { WORKER_GATHER_RATE, WORKER_CARGO_CAPACITY } from '../entities/unitTypes';
 import {
   takeResource,
   isResourceDepleted,
@@ -29,9 +21,7 @@ const GATHER_DISTANCE = 1.5;
 const WAREHOUSE_DISTANCE = 1.5;
 
 export const cancelGathering = (worker: Unit): void => {
-  if (!isWorker(worker)) {
-    return;
-  }
+  if (!isWorker(worker)) return;
 
   worker.worker.state = 'idle';
   worker.worker.resourceId = null;
@@ -62,6 +52,20 @@ export const assignGathering = (worker: Unit, source: ResourceSource): boolean =
   return true;
 };
 
+const shortestPath = (
+  worker: Unit,
+  candidates: PathNode[],
+  entities: Entity[],
+  findPath: FindPath,
+): PathNode[] | null => {
+  let best: PathNode[] | null = null;
+  for (const point of candidates) {
+    const path = findPath(worker, point, entities);
+    if (path.length && (!best || path.length < best.length)) best = path;
+  }
+  return best;
+};
+
 const moveToResource = (
   worker: Unit,
   source: ResourceSource,
@@ -75,19 +79,8 @@ const moveToResource = (
     { x: source.x, y: source.y + 1 },
   ];
 
-  let bestPath: PathNode[] | null = null;
-
-  for (const point of candidates) {
-    const path = findPath(worker, point, entities);
-
-    if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
-      bestPath = path;
-    }
-  }
-
-  if (!bestPath) {
-    return false;
-  }
+  const bestPath = shortestPath(worker, candidates, entities, findPath);
+  if (!bestPath) return false;
 
   worker.path = bestPath;
   return true;
@@ -98,9 +91,7 @@ const moveToWarehouse = (
   entities: Entity[],
   findPath: FindPath,
 ): boolean => {
-  if (!isWorker(worker) || worker.factionId === undefined) {
-    return false;
-  }
+  if (!isWorker(worker) || worker.factionId === undefined) return false;
 
   const warehouses = getNationWarehouses(entities, worker.factionId);
 
@@ -129,19 +120,14 @@ const moveToWarehouse = (
       );
     }
 
-    for (const point of candidates) {
-      const path = findPath(worker, point, entities);
-
-      if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
-        bestPath = path;
-        bestWarehouseId = warehouse.id;
-      }
+    const path = shortestPath(worker, candidates, entities, findPath);
+    if (path && (!bestPath || path.length < bestPath.length)) {
+      bestPath = path;
+      bestWarehouseId = warehouse.id;
     }
   }
 
-  if (!bestPath || !bestWarehouseId) {
-    return false;
-  }
+  if (!bestPath || !bestWarehouseId) return false;
 
   worker.worker.warehouseId = bestWarehouseId;
   worker.path = bestPath;
@@ -156,14 +142,10 @@ export const updateGathering = (
   findPath: FindPath,
   factionIds?: ReadonlySet<FactionId>,
 ): void => {
-  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
-    return;
-  }
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
 
   for (const worker of entities) {
-    if (!isWorker(worker) || worker.health <= 0 || worker.transportId) {
-      continue;
-    }
+    if (!isWorker(worker) || worker.health <= 0 || worker.transportId) continue;
 
     if (
       worker.factionId !== undefined &&
@@ -175,9 +157,7 @@ export const updateGathering = (
 
     const data = worker.worker;
 
-    if (data.state === 'idle') {
-      continue;
-    }
+    if (data.state === 'idle') continue;
 
     const source = sources.find(
       (item) => item.id === data.resourceId && !isResourceDepleted(item),
@@ -233,9 +213,7 @@ export const updateGathering = (
         ) {
           const amount = takeResource(source, 1);
 
-          if (amount <= 0) {
-            break;
-          }
+          if (amount <= 0) break;
 
           data.cargo.resourceType = source.type;
           data.cargo.amount += amount;

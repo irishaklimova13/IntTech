@@ -1,10 +1,7 @@
 import { WEAPONS, defaultWeapon, type WeaponType } from '../combat/weapons';
 import type { UnitPose } from '../presentation/unitPresentation';
 import type { FactionId } from '../nations/types';
-import {
-  UNIT_CHARACTERISTICS_BY_COLOR,
-  WORKER_CHARACTERISTICS,
-} from './unitTypes';
+import { UNIT_CHARACTERISTICS_BY_COLOR, WORKER_CHARACTERISTICS } from './unitTypes';
 
 export type TerrainType = 'land' | 'water';
 export type MovementType = TerrainType;
@@ -142,9 +139,7 @@ const healthAliases = {
   },
 
   set maxHealth(value: number) {
-    if (!Number.isFinite(value)) {
-      return;
-    }
+    if (!Number.isFinite(value)) return;
 
     this.maxHp = Math.max(0, value);
     this.health = this.hp;
@@ -171,37 +166,25 @@ const nonNegative = (
   value: number | undefined,
   fallback: number,
 ): number => {
-  if (value !== undefined && Number.isFinite(value)) {
-    return Math.max(0, value);
-  }
+  if (value !== undefined && Number.isFinite(value)) return Math.max(0, value);
 
   return fallback;
 };
 
-const movementSpeedAccessor = {
+const unitStatAccessor = (key: 'speed' | 'strength') => ({
   enumerable: true,
   configurable: true,
-
   get(this: Unit): number {
-    return this.speed;
+    return this[key];
   },
-
   set(this: Unit, value: number) {
-    this.speed = nonNegative(value, this.speed);
+    this[key] = nonNegative(value, this[key]);
   },
-};
+});
 
-const attackDamageAccessor = {
-  enumerable: true,
-  configurable: true,
-
-  get(this: Unit): number {
-    return this.strength;
-  },
-
-  set(this: Unit, value: number) {
-    this.strength = nonNegative(value, this.strength);
-  },
+const unitAccessors = {
+  movementSpeed: unitStatAccessor('speed'),
+  attackDamage: unitStatAccessor('strength'),
 };
 
 const defineEntityAliases = <T extends Entity>(entity: T): T => {
@@ -220,8 +203,7 @@ const defineEntityAliases = <T extends Entity>(entity: T): T => {
     if (!Number.isFinite(entity.strength) && Number.isFinite(entity.attackDamage)) {
       entity.strength = Math.max(0, entity.attackDamage);
     }
-    Object.defineProperty(entity, 'movementSpeed', movementSpeedAccessor);
-    Object.defineProperty(entity, 'attackDamage', attackDamageAccessor);
+    Object.defineProperties(entity, unitAccessors);
   }
 
   return entity;
@@ -292,6 +274,23 @@ export const createUnit = (
     commandsQueue: [],
     activeCommand: null,
   } as Unit);
+};
+
+export const createFighter = (
+  x: number,
+  y: number,
+  color: string,
+  weapon: WeaponType,
+): Unit => {
+  const profile = WEAPONS[weapon];
+  return createUnit(x, y, color, weapon === 'harpoon' ? 'water' : 'land', {
+    weapon,
+    health: profile.health,
+    maxHealth: profile.health,
+    strength: profile.strength,
+    movementSpeed: profile.speed,
+    attackSpeed: profile.attackSpeed,
+  });
 };
 
 export const createWorker = (
