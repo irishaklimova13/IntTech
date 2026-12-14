@@ -50,7 +50,7 @@ const expectValidBase = (base: Entity[] | null): Entity[] => {
       );
     }
 
-    const others = base.filter(item => item.id !== entity.id);
+    const others: Entity[] = base.filter(item => item.id !== entity.id);
     assert.ok(canAddEntity(entity, others));
   }
 

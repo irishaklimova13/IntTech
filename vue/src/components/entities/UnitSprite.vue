@@ -37,7 +37,7 @@
           <path d="M19 24 L28 24 L28 29" fill="none" stroke="#e5e9df" stroke-width=".9" opacity=".65" />
           <path d="M15 35 H33" stroke="#3e342b" stroke-width="3" /><rect x="23" y="34" width="3" height="3" fill="#c8b276" />
           <path d="M15 23 L12 27 L13 34 M32 23 L35 28 L35 33" fill="none" stroke="#64777e" stroke-width="5" stroke-linecap="round" />
-          <path v-if="healthRatio < .5" d="M11 29 L15 28" stroke="#b44b45" stroke-width="2.2" />
+          <path v-if="(healthRatio ?? 1) < .5" d="M11 29 L15 28" stroke="#b44b45" stroke-width="2.2" />
           <g v-if="ranged" class="quiver"><path d="M15 22 L10 36 L15 38 L21 22 Z" fill="#6f4c32" /><path d="M15 23 L18 15 M17 24 L21 15 M19 25 L24 17" stroke="#c9c1a0" stroke-width="1" /></g>
           <g class="weapon" :class="{ ranged }">
             <template v-if="weapon === 'bow'"><path d="M36 13 Q48 27 36 40" fill="none" stroke="#b18853" stroke-width="2" /><path d="M36 13 L37 27 L36 40" fill="none" stroke="#ded3b6" stroke-width=".8" /><path d="M32 27 H47" stroke="#d5d5c0" stroke-width="1" /></template>
