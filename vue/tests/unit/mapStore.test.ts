@@ -3,7 +3,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from 'vuex';
 
-import game from '../../src/store/game';
+import game, { type GameState } from '../../src/store/game';
 import { createMap } from '../../src/game/map/mapModel';
 import { createUnit } from '../../src/game/entities/entities';
 import { STARTING_RESOURCES } from '../../src/game/resources/costs';
@@ -16,7 +16,7 @@ import {
 } from '../../src/game/map/terrain';
 
 const createTestStore = () =>
-  createStore({
+  createStore<{ game: GameState }>({
     strict: true,
     modules: { game },
   });

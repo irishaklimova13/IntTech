@@ -4,14 +4,15 @@
     <label>Секций на сторону
       <input v-model.number="sections" type="number" :min="MIN_SECTIONS" :max="MAX_SECTIONS" />
     </label>
-    <button @click="create">Новая карта</button>
+    <button @click="createMap">Новая карта</button>
     <button :class="{ active: game.terrainBrush.value === 'land' }"
-      @click="brush('land')">Суша</button>
+      @click="selectTerrain('land')">Суша</button>
     <button :class="{ active: game.terrainBrush.value === 'water' }"
-      @click="brush('water')">Вода</button>
+      @click="selectTerrain('water')">Вода</button>
     <button @click="game.resetCamera()">Центр карты</button>
     <button @click="emit('close')">Стандартная карта</button>
     <span>{{ game.mapTiles.value.length }} клеток</span>
+
     <select v-model="game.editorTool.value" @change="game.editorSelection.value = null">
       <option value="terrain">Местность</option>
       <option value="unit">Персонажи</option>
@@ -21,10 +22,12 @@
       <option value="move">Перемещение</option>
       <option value="remove">Удаление</option>
     </select>
+
     <select v-model="game.editorFaction.value">
       <option v-for="f in game.factions.value" :key="f.id" :value="f.id">{{ f.name }}</option>
     </select>
     <button @click="game.editorAddFaction()">Добавить нацию</button>
+
     <template v-if="selectedFaction">
       <input :value="selectedFaction.name" @change="renameFaction" aria-label="Название нации" />
       <label v-if="selectedFaction.id !== game.playerFactionId.value">
@@ -32,6 +35,7 @@
         Противник
       </label>
     </template>
+
     <template v-if="game.editorTool.value === 'edit'">
       <label v-if="game.editorSelectedEntity.value">Здоровье
         <input type="number" min="1" :max="game.editorSelectedEntity.value.maxHealth"
@@ -43,27 +47,43 @@
           @change="changeAmount" />
       </label>
     </template>
+
     <select v-if="game.editorTool.value === 'unit'" v-model="game.editorUnit.value">
       <option value="worker">Рабочий</option>
       <option value="spear">Копейщик</option>
       <option value="bow">Лучник</option>
       <option value="harpoon">Лодка</option>
     </select>
+
     <select v-if="game.editorTool.value === 'building'" v-model="game.editorBuilding.value">
       <option v-for="b in BUILDING_TYPES" :key="b.id" :value="b.id">{{ b.name }}</option>
     </select>
+
     <template v-if="game.editorTool.value === 'resource'">
       <select v-model="game.editorResource.value">
         <option v-for="(name, key) in RESOURCE_NAMES" :key="key" :value="key">{{ name }}</option>
       </select>
       <input v-model.number="game.editorAmount.value" type="number" min="1" />
     </template>
+
     <label v-for="(name, key) in RESOURCE_NAMES" :key="key">
       {{ name }}
-      <input type="number" min="0" :value="game.nationResourceStocks.value[
-        game.editorFaction.value]?.[key] ?? 0" @change="stock(key, $event)" />
+      <input type="number" min="0" :value="selectedFactionStock?.[key] ?? 0"
+        @change="changeStock(key, $event)" />
     </label>
-    <button @click="game.startScenario()">Запустить сценарий</button>
+
+    <button @click="game.saveScenario()">Сохранить сценарий</button>
+    <button @click="openScenarioFile" :disabled="isLoading">Загрузить сценарий</button>
+
+    <input
+      ref="scenarioFile"
+      type="file"
+      accept=".json,application/json"
+      hidden
+      @change="loadScenarioFile"
+    />
+
+    <button @click="game.startScenario()" :disabled="isLoading">Запустить сценарий</button>
     <span>{{ game.editorMessage.value }}</span>
     <span>{{ message || 'ЛКМ — рисовать, средняя кнопка — камера, колесо — масштаб' }}</span>
   </div>
@@ -75,45 +95,95 @@ import { BUILDING_TYPES } from '../../game/entities/buildings';
 import { RESOURCE_NAMES } from '../../game/resources/resources';
 import type { ResourceType, TerrainType } from '../../game/entities/entities';
 import type { useRtsGame } from '../../composables/useRtsGame';
-import { MIN_SECTIONS, MAX_SECTIONS, isValidSectionCount } from '../../game/map/mapModel';
+import {
+  DEFAULT_SECTIONS,
+  MIN_SECTIONS,
+  MAX_SECTIONS,
+  SECTION_SIZE,
+  isValidSectionCount,
+} from '../../game/map/mapModel';
+
 const props = defineProps<{ game: ReturnType<typeof useRtsGame> }>();
 const emit = defineEmits<{ close: [] }>();
-const sections = ref(5);
+
+const sections = ref(DEFAULT_SECTIONS);
+const scenarioFile = ref<HTMLInputElement | null>(null);
+const isLoading = ref(false);
+const message = ref('');
+
 const selectedFaction = computed(() => props.game.factions.value.find(
   faction => faction.id === props.game.editorFaction.value));
+
+const selectedFactionStock = computed(() =>
+  props.game.nationResourceStocks.value[props.game.editorFaction.value]);
+
 const renameFaction = (event: Event) => {
   const name = (event.target as HTMLInputElement).value.trim();
   if (name) props.game.editorUpdateFaction({ name });
 };
+
 const changeEnemy = (event: Event) => {
   props.game.editorUpdateFaction({ isEnemy: (event.target as HTMLInputElement).checked });
 };
+
 const changeHealth = (event: Event) => {
-  props.game.editorUpdateEntity(Number((event.target as HTMLInputElement).value));
+  props.game.editorUpdateHealth(Number((event.target as HTMLInputElement).value));
 };
+
 const applyOwner = () => {
-  const entity = props.game.editorSelectedEntity.value;
-  if (entity) props.game.editorUpdateEntity(entity.health);
+  props.game.editorUpdateOwner();
 };
+
 const changeAmount = (event: Event) => {
   props.game.editorUpdateResource(Number((event.target as HTMLInputElement).value));
 };
-const brush = (terrain: TerrainType) => {
+
+const selectTerrain = (terrain: TerrainType) => {
   props.game.editorTool.value = 'terrain';
   props.game.terrainBrush.value = terrain;
 };
-const stock = (type: ResourceType, event: Event) => {
+
+const changeStock = (type: ResourceType, event: Event) => {
   props.game.editorStock(type, Number((event.target as HTMLInputElement).value));
 };
-const message = ref('');
-const create = () => {
+
+const createMap = () => {
   if (!isValidSectionCount(sections.value)) {
     message.value = `Введите целое число от ${MIN_SECTIONS} до ${MAX_SECTIONS}.`;
     return;
   }
+
   if (!window.confirm('Заменить текущую карту?')) return;
+
   props.game.createCustomScene(sections.value);
   message.value = '';
+};
+
+const openScenarioFile = () => {
+  scenarioFile.value?.click();
+};
+
+const loadScenarioFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+
+  input.value = '';
+
+  if (!file || isLoading.value) return;
+  if (!window.confirm('Заменить текущую карту сохранённым сценарием?')) return;
+
+  isLoading.value = true;
+
+  try {
+    const loaded = await props.game.loadScenario(file);
+
+    if (loaded) {
+      sections.value = Math.sqrt(props.game.mapTiles.value.length) / SECTION_SIZE;
+      message.value = '';
+    }
+  } finally {
+    isLoading.value = false;
+  }
 };
 </script>
 
