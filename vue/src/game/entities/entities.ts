@@ -108,6 +108,20 @@ export type Entity = Unit | Building;
 
 let nextId = 1;
 
+export const updateEntityIdCounter = (entities: Entity[]): void => {
+  for (const entity of entities) {
+    const match = /^(unit|building)_(\d+)$/.exec(entity.id);
+
+    if (!match) continue;
+
+    const id = Number(match[2]);
+
+    if (Number.isSafeInteger(id) && id < Number.MAX_SAFE_INTEGER) {
+      nextId = Math.max(nextId, id + 1);
+    }
+  }
+};
+
 // Keep the existing hp/maxHp names as the single storage used by legacy code.
 const healthAliases = {
   hp: 100,

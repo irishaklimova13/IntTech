@@ -1,9 +1,11 @@
 import { STARTING_RESOURCES } from '../game/resources/costs';
 import type { Module } from 'vuex';
+import type { SavedScenario } from '../game/scenarios/savedScenario';
 
 import type { WeaponType } from '../game/combat/weapons';
 import {
   restoreEntityCharacteristics,
+  updateEntityIdCounter,
   type Entity,
   type UnitRole,
   type TerrainType,
@@ -526,6 +528,32 @@ const game: Module<GameState, Record<string, unknown>> = {
 
       state.map = map;
       state.mapTiles = state.map.tiles;
+      state.nextEventId = 1;
+
+      setActiveMap(state.map);
+    },
+
+    LOAD_SCENARIO(state, scenario: SavedScenario) {
+      const entities = scenario.entities.map(entity =>
+        restoreEntityCharacteristics(entity)
+      );
+
+      clearScene(state);
+
+      state.map = scenario.map;
+      state.mapTiles = state.map.tiles;
+
+      state.factions = scenario.factions;
+      state.factionRelations = scenario.factionRelations;
+      state.playerFactionId = scenario.playerFactionId;
+      state.nextFactionId = scenario.nextFactionId;
+
+      state.nationResourceStocks = scenario.nationResourceStocks;
+      state.resourceSources = scenario.resourceSources;
+      state.entities = entities;
+
+      updateEntityIdCounter(state.entities);
+
       state.nextEventId = 1;
 
       setActiveMap(state.map);
