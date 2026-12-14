@@ -17,7 +17,7 @@
         v-for="tile in terrainViews"
         :key="`tile-${tile.x}-${tile.y}`"
         class="terrain-tile"
-        :class="`terrain-${tile.terrain}`"
+        :class="`fog-${tile.visibility}`"
         :style="terrainTileStyle(tile.x, tile.y, tile.color)"
       ></div>
 
@@ -147,6 +147,21 @@
       </div>
 
       <div
+        v-for="building in rememberedViews"
+        :key="`memory-${building.id}`"
+        class="entity remembered-building"
+        :style="positionStyle(building.left, building.top)"
+      >
+        <HouseSprite
+          :is-selected="false"
+          :size-tiles="building.sizeTiles"
+          :smoke="false"
+          :hit="false"
+          :color="building.color"
+        />
+      </div>
+
+      <div
         v-for="view in entityViews"
         :key="view.id"
         class="entity"
@@ -210,6 +225,7 @@ import type {
   Unit,
 } from '../../game/entities/entities';
 import type { CombatVisual } from '../../game/combat/combatVisuals';
+import { isBuildingVisible, TileVisibility } from '../../game/map/visibility';
 import { TILE_H, TILE_W, worldToIso } from '../../game/map/iso';
 import { isBridgeTile } from '../../game/map/terrain';
 import { landscapeDecor, tileColor } from '../../game/map/landscape';
@@ -234,7 +250,7 @@ const {
   zoom,
   viewportW,
   viewportH,
-  entities,
+  visibleEntities,
   markers,
   mapTiles,
   effects,
@@ -271,7 +287,9 @@ const worldStyle = computed(() => ({ transform: `scale(${zoom.value})` }));
 
 const terrainViews = computed(() => mapTiles.value.map(tile => ({
   ...tile,
-  color: tileColor(tile.x, tile.y),
+  visibility: props.game.tileVisibility(tile.x, tile.y),
+  color: props.game.tileVisibility(tile.x, tile.y) === TileVisibility.Unknown
+    ? '#16191d' : tileColor(tile.x, tile.y),
 })));
 
 const terrainTileStyle = (
@@ -303,7 +321,8 @@ const resourceIcons = {
   gold: '🟡',
 } as const;
 const resourceViews = computed(() => props.game.resourceSources.value
-  .filter(resource => resource.amount > 0)
+  .filter(resource => resource.amount > 0 &&
+    props.game.tileVisibility(resource.x, resource.y) === TileVisibility.Visible)
   .map(resource => ({
     ...resource,
     ...screenPosition(resource.x, resource.y),
@@ -311,7 +330,9 @@ const resourceViews = computed(() => props.game.resourceSources.value
 
 const decoration = computed(() =>
   mapTiles.value.length > 0 ? landscapeDecor() : []);
-const decorViews = computed(() => decoration.value.map((item) => ({
+const decorViews = computed(() => decoration.value
+  .filter(item => props.game.tileVisibility(item.x, item.y) === TileVisibility.Visible)
+  .map((item) => ({
   ...item,
   ...screenPosition(item.x, item.y),
 })));
@@ -326,13 +347,24 @@ const rallyPointStyle = computed<CSSProperties>(() => ({
   color: selectedBuilding.value?.color,
 }));
 
-const entityViews = computed(() => entities.value
+const entityViews = computed(() => visibleEntities.value
   .filter((entity) => entity.kind !== 'unit' || !entity.transportId)
   .map((ent) => {
     const offset = ent.kind === 'building' ? (ent.sizeTiles - 1) / 2 : 0;
     return { id: ent.id, ent, ...screenPosition(ent.x + offset, ent.y + offset) };
   })
   .sort((first, second) => first.top - second.top));
+
+const rememberedViews = computed(() => {
+  const memory = props.game.playerMapMemory.value;
+  if (!props.game.fogEnabled.value || !memory) return [];
+  return Object.values(memory.buildings)
+    .filter(building => !isBuildingVisible(props.game.map.value, memory.tiles, building))
+    .map(building => {
+      const offset = (building.sizeTiles - 1) / 2;
+      return { ...building, ...screenPosition(building.x + offset, building.y + offset) };
+    });
+});
 
 const buildingPreview = computed(() => {
   const type = props.selectedBuildingType;
@@ -350,7 +382,11 @@ const buildingPreview = computed(() => {
   };
 });
 
-const combatVisualViews = computed(() => combatVisuals.value.map((visual) => {
+const combatVisualViews = computed(() => combatVisuals.value
+  .filter(visual => props.game.tileVisibility(visual.x, visual.y) === TileVisibility.Visible &&
+    props.game.tileVisibility(visual.fromX ?? visual.x, visual.fromY ?? visual.y) ===
+      TileVisibility.Visible)
+  .map((visual) => {
   const position = screenPosition(visual.x, visual.y);
   const from = worldToIso(
     visual.fromX ?? visual.x,
@@ -389,7 +425,7 @@ const markerViews = computed(() => markers.value.map((marker) => ({
   ...screenPosition(marker.x, marker.y),
 })));
 
-const unitPaths = computed(() => entities.value
+const unitPaths = computed(() => visibleEntities.value
   .filter((entity): entity is Unit =>
     entity.kind === 'unit' && entity.isSelected && entity.path.length > 0)
   .map((unit) => {
@@ -407,7 +443,7 @@ const unitPaths = computed(() => entities.value
     };
   }));
 
-const queuedTargets = computed(() => entities.value
+const queuedTargets = computed(() => visibleEntities.value
   .filter((entity): entity is Unit => entity.kind === 'unit' && entity.isSelected)
   .flatMap((unit) => unit.commandsQueue
     .filter((command) => command.type === 'MOVE')
@@ -629,6 +665,16 @@ onUnmounted(() => {
   box-sizing: border-box;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   transform: translate(-50%, -50%);
+}
+
+.fog-1 {
+  filter: brightness(0.45);
+}
+
+.remembered-building {
+  opacity: 0.55;
+  filter: grayscale(0.8);
+  pointer-events: none;
 }
 
 .terrain-land {

@@ -96,7 +96,6 @@ import { RESOURCE_NAMES } from '../../game/resources/resources';
 import type { ResourceType, TerrainType } from '../../game/entities/entities';
 import type { useRtsGame } from '../../composables/useRtsGame';
 import {
-  DEFAULT_SECTIONS,
   MIN_SECTIONS,
   MAX_SECTIONS,
   SECTION_SIZE,
@@ -106,7 +105,9 @@ import {
 const props = defineProps<{ game: ReturnType<typeof useRtsGame> }>();
 const emit = defineEmits<{ close: [] }>();
 
-const sections = ref(DEFAULT_SECTIONS);
+const sections = ref(
+  Math.sqrt(props.game.mapTiles.value.length) / SECTION_SIZE,
+);
 const scenarioFile = ref<HTMLInputElement | null>(null);
 const isLoading = ref(false);
 const message = ref('');

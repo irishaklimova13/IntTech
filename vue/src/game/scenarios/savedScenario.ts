@@ -9,6 +9,9 @@ import { buildingOccupiesTile, getBuildingType } from '../entities/buildings';
 import { canAddEntity } from '../movement/collision';
 import { WEAPONS } from '../combat/weapons';
 import { getFactionRelation } from '../diplomacy/relations';
+import type { MapMemory } from '../map/mapMemory';
+import { BOAT_CAPACITY, passengersOf } from '../movement/transports';
+import { isFriendly } from '../combat/hostility';
 
 export const SCENARIO_VERSION = 1;
 
@@ -22,6 +25,10 @@ export interface SavedScenario {
   playerFactionId: GameState['playerFactionId'];
   nextFactionId: GameState['nextFactionId'];
   nationResourceStocks: GameState['nationResourceStocks'];
+  factionMapMemory?: Record<string, {
+    tiles: number[];
+    buildings: MapMemory['buildings'];
+  }>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -166,7 +173,8 @@ function validateAvoidance(value: unknown): void {
 }
 
 function validateUnit(entity: Record<string, unknown>): void {
-  if (entity.transportId !== undefined || entity.boardingTargetId !== undefined ||
+  if ((entity.transportId !== undefined && !isText(entity.transportId)) ||
+      entity.boardingTargetId !== undefined ||
       (entity.movementType !== 'land' && entity.movementType !== 'water') ||
       !isNonNegative(entity.strength) || !isNonNegative(entity.attackSpeed) ||
       !isNonNegative(entity.attackRange) || !isNonNegative(entity.radius) ||
@@ -226,18 +234,53 @@ function validateEntityPlacement(entity: Entity): void {
   }
 }
 
+function validatePassenger(entity: Entity, scenario: SavedScenario): boolean {
+  if (entity.kind !== 'unit' || entity.transportId === undefined) {
+    return false;
+  }
+
+  const transport = scenario.entities.find(
+    item => item.id === entity.transportId,
+  );
+
+  if (!transport || transport.kind !== 'unit' ||
+      transport.movementType !== 'water' ||
+      transport.transportId !== undefined ||
+      entity.movementType !== 'land' ||
+      !isFriendly(entity, transport, scenario) ||
+      transport.x !== entity.x || transport.y !== entity.y ||
+      passengersOf(scenario.entities, transport.id).length > BOAT_CAPACITY) {
+    throw new Error('Некорректное размещение пассажира.');
+  }
+
+  return true;
+}
+
 function validateEntities(scenario: SavedScenario): void {
   const placed: Entity[] = [];
   const ids = new Set<string>();
+
   for (const entity of scenario.entities) {
     if (!scenario.factions.some(faction => faction.id === entity.factionId)) {
       throw new Error('Объект принадлежит неизвестной нации.');
     }
-    validateEntityPlacement(entity);
-    if (ids.has(entity.id) || !canAddEntity(entity, placed)) {
-      throw new Error('Объекты пересекаются или повторяются.');
+
+    if (ids.has(entity.id)) {
+      throw new Error('Объекты повторяются.');
     }
+
     ids.add(entity.id);
+
+    if (validatePassenger(entity, scenario)) {
+      continue;
+    }
+
+    validateEntityPlacement(entity);
+
+    if (!canAddEntity(entity, placed)) {
+      throw new Error('Объекты пересекаются.');
+    }
+
     placed.push(entity);
   }
 }
@@ -273,6 +316,51 @@ function validateResources(scenario: SavedScenario): void {
   for (const id of Object.keys(nationResourceStocks)) {
     if (!factions.some(faction => String(faction.id) === id)) {
       throw new Error('Запасы принадлежат неизвестной нации.');
+    }
+  }
+}
+
+function validateMapMemory(scenario: SavedScenario): void {
+  const memory = scenario.factionMapMemory;
+  if (memory === undefined) return;
+
+  if (!isRecord(memory)) {
+    throw new Error('Некорректная память карты.');
+  }
+
+  for (const [id, data] of Object.entries(memory)) {
+    const faction = scenario.factions.find(
+      faction => String(faction.id) === id,
+    );
+
+    if (!faction || !isRecord(data) ||
+        !Array.isArray(data.tiles) ||
+        data.tiles.length !== scenario.map.size ** 2 ||
+        !data.tiles.every(tile => tile === 0 || tile === 1 || tile === 2) ||
+        !isRecord(data.buildings)) {
+      throw new Error('Некорректная память нации.');
+    }
+
+    for (const [key, building] of Object.entries(data.buildings)) {
+      if (!isRecord(building) || !isText(building.id) ||
+          building.id !== key || !isText(building.name) ||
+          !isText(building.color) || !isText(building.typeId) ||
+          !isInteger(building.x) || !isInteger(building.y) ||
+          !isAmount(building.sizeTiles) || building.sizeTiles === 0 ||
+          !isNonNegative(building.height3d) ||
+          !isAmount(building.factionId)) {
+        throw new Error('Некорректное запомненное здание.');
+      }
+
+      const type = getBuildingType(building.typeId);
+      const bounds = scenario.map.bounds;
+
+      if (!type || building.sizeTiles !== type.sizeTiles ||
+          building.x < bounds.minX || building.y < bounds.minY ||
+          building.x + building.sizeTiles - 1 > bounds.maxX ||
+          building.y + building.sizeTiles - 1 > bounds.maxY) {
+        throw new Error('Некорректное расположение запомненного здания.');
+      }
     }
   }
 }
@@ -326,6 +414,14 @@ export function createSavedScenario(state: GameState): SavedScenario {
     playerFactionId: state.playerFactionId,
     nextFactionId: state.nextFactionId,
     nationResourceStocks: state.nationResourceStocks,
+    factionMapMemory: Object.fromEntries(
+      Object.entries(state.factionMapMemory).flatMap(([id, memory]) =>
+        memory ? [[id, {
+          tiles: Array.from(memory.tiles),
+          buildings: memory.buildings,
+        }]] : [],
+      ),
+    ),
   };
   return JSON.parse(JSON.stringify(scenario));
 }
@@ -336,9 +432,11 @@ export function serializeScenario(state: GameState): string {
 
 export function parseScenario(text: string): SavedScenario {
   const data: unknown = JSON.parse(text);
+  
   validateScenarioShape(data);
   const scenario = data;
   validateFactions(scenario);
+  validateMapMemory(scenario);
   const previousMap = getActiveMap();
   try {
     setActiveMap(scenario.map);

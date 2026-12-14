@@ -160,12 +160,15 @@
       </div>
     </div>
 
-    <GameMiniMap
-      :camera-world="game.cameraWorld.value"
-      :entities="game.entities.value"
-      :map-tiles="game.mapTiles.value"
-      @center="centerCamera"
-    />
+  <GameMiniMap
+    :camera-world="game.cameraWorld.value"
+    :entities="game.visibleEntities.value"
+    :map-tiles="game.mapTiles.value"
+    :tile-visibility="game.tileVisibility"
+    :remembered-buildings="game.rememberedBuildings.value"
+    @center="centerCamera"
+  />
+
   </footer>
 </template>
 

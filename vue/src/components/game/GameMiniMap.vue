@@ -20,7 +20,16 @@
       :y="tile.y - 0.5"
       width="1"
       height="1"
-      :class="`tile-${tile.terrain}`"
+      :class="tileClass(tile)"
+    />
+    <circle
+      v-for="building in rememberedBuildings ?? []"
+      :key="`memory-${building.id}`"
+      :cx="building.x"
+      :cy="building.y"
+      r="0.65"
+      :fill="building.color"
+      opacity="0.45"
     />
     <circle
       v-for="entity in visibleEntities"
@@ -42,6 +51,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { TileVisibility } from '../../game/map/visibility';
+import type { RememberedBuilding } from '../../game/map/mapMemory';
 import type { Entity } from '../../game/entities/entities';
 import type { MapTile } from '../../game/map/terrain';
 
@@ -49,6 +60,8 @@ const props = defineProps<{
   cameraWorld: { x: number; y: number };
   entities: Entity[];
   mapTiles: MapTile[];
+  tileVisibility?: (x: number, y: number) => TileVisibility;
+  rememberedBuildings?: RememberedBuilding[];
 }>();
 
 const emit = defineEmits<{
@@ -82,6 +95,12 @@ const mapViewBox = computed(() => {
   const { minX, maxX, minY, maxY } = mapBounds.value;
   return `${minX - 1} ${minY - 1} ${maxX - minX + 2} ${maxY - minY + 2}`;
 });
+
+const tileClass = (tile: MapTile): string => {
+  const visibility = props.tileVisibility?.(tile.x, tile.y) ?? TileVisibility.Visible;
+  if (visibility === TileVisibility.Unknown) return 'tile-unknown';
+  return `tile-${tile.terrain}${visibility === TileVisibility.Explored ? ' explored' : ''}`;
+};
 
 const visibleEntities = computed(() => props.entities.filter((entity) =>
   entity.kind !== 'unit' || !entity.transportId));
@@ -117,6 +136,9 @@ const centerCamera = (event: MouseEvent) => {
 .map-background {
   fill: #203d35;
 }
+
+.tile-unknown { fill: #16191d; }
+.explored { filter: brightness(0.45); }
 
 .tile-land {
   fill: #54744c;

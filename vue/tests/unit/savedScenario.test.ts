@@ -378,3 +378,176 @@ test('scenario rejects invalid worker cargo', () => {
   unit.worker.cargo.amount = -1;
   assert.throws(() => parseScenario(JSON.stringify(scenario)));
 });
+
+test('scenario preserves explored territory', () => {
+  const store = createTestScene();
+  const state = store.state.game;
+  const unit = state.entities.find(entity => entity.kind === 'unit');
+
+  assert.ok(unit);
+  store.commit('game/EDITOR_REMOVE', unit.id);
+
+  const memory = state.factionMapMemory[1];
+  assert.ok(memory);
+  assert.ok(memory.tiles.includes(1));
+
+  const before = Array.from(memory.tiles);
+  const scenario = parseScenario(serializeScenario(state));
+
+  store.commit('game/CREATE_CUSTOM_SCENE', createMap(3));
+  store.commit('game/LOAD_SCENARIO', scenario);
+
+  const restored = state.factionMapMemory[1];
+  assert.ok(restored);
+  assert.deepEqual(Array.from(restored.tiles), before);
+});
+
+test('scenario preserves remembered buildings', () => {
+  const store = createTestStore();
+  const state = store.state.game;
+
+  const unit = { ...createUnit(0, 0), factionId: 1 };
+  const building = {
+    ...createBuilding(2, 2, getBuildingType('house')),
+    factionId: 2,
+  };
+
+  store.commit('game/EDITOR_ENTITY', unit);
+  store.commit('game/EDITOR_ENTITY', building);
+  store.commit('game/EDITOR_REMOVE', unit.id);
+  store.commit('game/EDITOR_REMOVE', building.id);
+
+  const remembered = state.factionMapMemory[1]?.buildings[building.id];
+  assert.ok(remembered);
+
+  const scenario = parseScenario(serializeScenario(state));
+
+  store.commit('game/CREATE_CUSTOM_SCENE', createMap(3));
+  store.commit('game/LOAD_SCENARIO', scenario);
+
+  assert.deepEqual(
+    state.factionMapMemory[1]?.buildings[building.id],
+    remembered,
+  );
+});
+
+test('scenario rejects invalid map memory', () => {
+  const store = createTestScene();
+  const scenario = createSavedScenario(store.state.game);
+
+  const memory = scenario.factionMapMemory?.[1];
+  assert.ok(memory);
+
+  memory.tiles[0] = 99;
+
+  assert.throws(() => parseScenario(JSON.stringify(scenario)));
+});
+
+test('scenario supports old files without map memory', () => {
+  const store = createTestScene();
+  const scenario = createSavedScenario(store.state.game);
+
+  delete scenario.factionMapMemory;
+
+  const loaded = parseScenario(JSON.stringify(scenario));
+
+  store.commit('game/CREATE_CUSTOM_SCENE', createMap(3));
+  store.commit('game/LOAD_SCENARIO', loaded);
+
+  const memory = store.state.game.factionMapMemory[1];
+
+  assert.ok(memory);
+  assert.equal(memory.tiles.length, 100);
+  assert.ok(memory.tiles.includes(2));
+});
+
+const createTransportScenario = (count = 2, allied = false) => {
+  const store = createTestStore();
+
+  store.commit('game/PAINT_TERRAIN', {
+    x: 0,
+    y: 0,
+    terrain: 'water',
+  });
+
+  if (allied) {
+    store.commit('game/SET_FACTION_RELATION', {
+      first: 1,
+      second: 2,
+      relation: 'allied',
+    });
+  }
+
+  const scenario = createSavedScenario(store.state.game);
+
+  const boat = {
+    ...createUnit(0, 0),
+    factionId: 1,
+    movementType: 'water' as const,
+    weapon: 'harpoon' as const,
+  };
+
+  const passengers = Array.from({ length: count }, () => ({
+    ...createUnit(0, 0),
+    factionId: allied ? 2 : 1,
+    transportId: boat.id,
+  }));
+
+  scenario.entities.push(boat, ...passengers);
+
+  return { store, scenario, boat, passengers };
+};
+
+test('scenario restores a boat with passengers', () => {
+  const { store, scenario, boat } = createTransportScenario();
+
+  const loaded = parseScenario(JSON.stringify(scenario));
+  store.commit('game/LOAD_SCENARIO', loaded);
+
+  const passengers = store.state.game.entities.filter(
+    entity => entity.kind === 'unit' && entity.transportId === boat.id,
+  );
+
+  assert.equal(passengers.length, 2);
+
+  const savedAgain = parseScenario(
+    serializeScenario(store.state.game),
+  );
+
+  assert.equal(savedAgain.entities.length, 3);
+});
+
+test('scenario supports passengers from allied factions', () => {
+  const { scenario, boat } = createTransportScenario(2, true);
+
+  const loaded = parseScenario(JSON.stringify(scenario));
+
+  const passengers = loaded.entities.filter(
+    entity => entity.kind === 'unit' && entity.transportId === boat.id,
+  );
+
+  assert.equal(passengers.length, 2);
+  assert.ok(passengers.every(entity => entity.factionId === 2));
+});
+
+test('scenario rejects transport capacity overflow', () => {
+  const { scenario } = createTransportScenario(5);
+
+  assert.throws(
+    () => parseScenario(JSON.stringify(scenario)),
+    /Некорректное размещение пассажира/,
+  );
+});
+
+test('scenario rejects a missing passenger transport', () => {
+  const { scenario, boat } = createTransportScenario();
+
+  scenario.entities = scenario.entities.filter(
+    entity => entity.id !== boat.id,
+  );
+
+  assert.throws(
+    () => parseScenario(JSON.stringify(scenario)),
+    /Некорректное размещение пассажира/,
+  );
+});
