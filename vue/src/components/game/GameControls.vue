@@ -1,5 +1,5 @@
 <template>
-  <header class="top-hud">
+  <header class="top-hud hud-bar">
     <div class="hud-left">
       <div class="player-badge">
         <span
@@ -8,20 +8,18 @@
         ></span>
         <strong>{{ playerFaction?.name ?? 'Игрок' }}</strong>
       </div>
-
       <div class="resource-strip" aria-label="Ресурсы игрока">
         <span
-          v-for="resource in resourceTypes"
+          v-for="(name, resource) in RESOURCE_NAMES"
           :key="resource"
           class="resource-pill"
-          :title="RESOURCE_NAMES[resource]"
+          :title="name"
         >
-          <span class="resource-icon">{{ resourceIcons[resource] }}</span>
+          <span class="resource-icon">{{ RESOURCE_ICONS[resource] }}</span>
           <strong>{{ playerResources[resource] ?? 0 }}</strong>
         </span>
       </div>
     </div>
-
     <div class="hud-right">
       <span
         class="status-chip"
@@ -31,7 +29,6 @@
         <span class="status-dot"></span>
         <span>{{ scenarioTimeLabel }}</span>
       </span>
-
       <button
         v-if="canStartScenario"
         class="btn-start"
@@ -40,7 +37,6 @@
       >
         {{ startButtonLabel }}
       </button>
-
       <button
         class="icon-btn"
         type="button"
@@ -51,7 +47,6 @@
       >
         {{ game.gameStatus.value === 'paused' ? '▶' : '⏸' }}
       </button>
-
       <div class="popover-anchor">
         <button
           class="icon-btn"
@@ -63,12 +58,11 @@
         >
           ⚙
         </button>
-
         <div v-if="openPopover === 'settings'" class="hud-popover">
           <div class="popover-title">Камера и сцена</div>
           <div class="meta-row">
             <span>Камера</span>
-            <strong>({{ cameraWorld.x }}, {{ cameraWorld.y }})</strong>
+            <strong>({{ game.cameraWorld.value.x }}, {{ game.cameraWorld.value.y }})</strong>
           </div>
           <div class="meta-row">
             <span>Зум</span>
@@ -79,25 +73,20 @@
             <strong>{{ game.entityCount.value }}</strong>
           </div>
           <div class="popover-actions">
-            <button
-              class="popover-btn"
-              type="button"
-              @click="game.resetCamera"
-            >
+            <button class="popover-btn" type="button" @click="game.resetCamera">
               Центрировать камеру
             </button>
             <button
               class="popover-btn"
               :class="{ pressed: game.looseFormation.value }"
               type="button"
-              @click="toggleLooseFormation"
+              @click="game.looseFormation.value = !game.looseFormation.value"
             >
               {{ formationLabel }}
             </button>
           </div>
         </div>
       </div>
-
       <div class="popover-anchor">
         <button
           class="icon-btn"
@@ -109,7 +98,6 @@
         >
           ?
         </button>
-
         <div v-if="openPopover === 'help'" class="hud-popover help-popover">
           <div class="popover-title">Управление</div>
           <ul class="help-list">
@@ -132,28 +120,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
-import type { ResourceType } from '../../game/entities/entities';
-import { RESOURCE_NAMES, createResourceStock } from '../../game/resources/resources';
+import {
+  RESOURCE_ICONS,
+  RESOURCE_NAMES,
+  createResourceStock,
+} from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
-const props = defineProps<{
-  game: RtsGame;
-}>();
+const props = defineProps<{ game: RtsGame }>();
 
 const openPopover = ref<'settings' | 'help' | null>(null);
 
 const togglePopover = (target: 'settings' | 'help') => {
   openPopover.value = openPopover.value === target ? null : target;
-};
-
-const resourceTypes: readonly ResourceType[] = ['wood', 'stone', 'ore', 'gold'];
-
-const resourceIcons: Record<ResourceType, string> = {
-  wood: '🌲',
-  stone: '🪨',
-  ore: '⛏',
-  gold: '🟡',
 };
 
 const statusLabels = {
@@ -166,9 +146,7 @@ const statusLabels = {
 } as const;
 
 const playerFaction = computed(() =>
-  props.game.factions.value.find(
-    (faction) => faction.id === props.game.playerFactionId.value,
-  ),
+  props.game.factions.value.find(f => f.id === props.game.playerFactionId.value),
 );
 
 const playerResources = computed(() => {
@@ -176,11 +154,7 @@ const playerResources = computed(() => {
   return props.game.nationResourceStocks.value[factionId] ?? createResourceStock();
 });
 
-const cameraWorld = computed(() => props.game.cameraWorld.value);
-
-const gameStatusLabel = computed(
-  () => statusLabels[props.game.gameStatus.value],
-);
+const gameStatusLabel = computed(() => statusLabels[props.game.gameStatus.value]);
 
 const scenarioTimeLabel = computed(() => {
   const totalSeconds = Math.floor(props.game.scenarioTime.value);
@@ -196,10 +170,9 @@ const startButtonLabel = computed(() =>
   props.game.gameStatus.value === 'ready' ? '▶ Старт' : '↻ Заново',
 );
 
-const canTogglePause = computed(() => {
-  const status = props.game.gameStatus.value;
-  return status === 'running' || status === 'paused';
-});
+const canTogglePause = computed(() =>
+  ['running', 'paused'].includes(props.game.gameStatus.value),
+);
 
 const pauseButtonTitle = computed(() =>
   props.game.gameStatus.value === 'paused' ? 'Продолжить (Пробел)' : 'Пауза (Пробел)',
@@ -209,24 +182,14 @@ const formationLabel = computed(() =>
   props.game.looseFormation.value ? 'Строй: рассыпной' : 'Строй: обычный',
 );
 
-const toggleLooseFormation = () => {
-  props.game.looseFormation.value = !props.game.looseFormation.value;
-};
 </script>
 
 <style scoped>
 .top-hud {
-  position: relative;
   z-index: 30;
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
   height: 44px;
   padding: 0 14px;
   border-bottom: 1px solid #334155;
-  background: #172334;
-  color: #f8fafc;
   font-size: 13px;
   gap: 12px;
 }
@@ -307,16 +270,25 @@ const toggleLooseFormation = () => {
   background: #ef4444;
 }
 
-.btn-start {
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid #14b8a6;
-  border-radius: 6px;
-  background: #0f766e;
+.btn-start,
+.icon-btn,
+.popover-btn {
   color: #f8fafc;
   font: inherit;
-  font-weight: 600;
   cursor: pointer;
+}
+
+.btn-start,
+.icon-btn {
+  height: 28px;
+  border-radius: 6px;
+}
+
+.btn-start {
+  padding: 0 11px;
+  border: 1px solid #14b8a6;
+  background: #0f766e;
+  font-weight: 600;
 }
 
 .btn-start:hover {
@@ -327,14 +299,9 @@ const toggleLooseFormation = () => {
   display: inline-grid;
   place-items: center;
   width: 28px;
-  height: 28px;
   border: 1px solid #475569;
-  border-radius: 6px;
   background: #243449;
-  color: #f8fafc;
-  font: inherit;
   font-weight: 700;
-  cursor: pointer;
 }
 
 .icon-btn:hover:not(:disabled),
@@ -396,9 +363,6 @@ const toggleLooseFormation = () => {
   border: 1px solid #475569;
   border-radius: 5px;
   background: #334155;
-  color: #f8fafc;
-  font: inherit;
-  cursor: pointer;
 }
 
 .popover-btn:hover {

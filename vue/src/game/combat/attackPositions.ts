@@ -85,9 +85,7 @@ export const blocksTile = (
   );
 
 const shotIsClear = (entities: Entity[], unit: Unit, target: Entity): boolean => {
-  if (rangedWeapon(unit.weapon) === false) {
-    return true;
-  }
+  if (rangedWeapon(unit.weapon) === false) return true;
 
   const aim = entityCenter(target);
   const steps = Math.ceil(Math.hypot(aim.x - unit.x, aim.y - unit.y) * 5);
@@ -102,9 +100,7 @@ const shotIsClear = (entities: Entity[], unit: Unit, target: Entity): boolean =>
         buildingContains(entity, Math.round(x), Math.round(y)),
     );
 
-    if (obstructed) {
-      return false;
-    }
+    if (obstructed) return false;
   }
 
   return true;
@@ -210,29 +206,19 @@ export const approachRoute = (
   let routed = 0;
 
   for (const point of candidates) {
-    if (routed >= probes) {
-      break;
-    }
+    if (routed >= probes) break;
 
-    if (spotIsFree(entities, slots, unit, target, point, avoidCrowds) === false) {
-      continue;
-    }
+    if (spotIsFree(entities, slots, unit, target, point, avoidCrowds) === false) continue;
 
     routed += 1;
 
     const path = findPath(unit.x, unit.y, point.x, point.y, (x, y) => {
-      if (x === Math.round(point.x) && y === Math.round(point.y)) {
-        return false;
-      }
-      if (x === Math.round(unit.x) && y === Math.round(unit.y)) {
-        return false;
-      }
+      if (x === Math.round(point.x) && y === Math.round(point.y)) return false;
+      if (x === Math.round(unit.x) && y === Math.round(unit.y)) return false;
       return blocksTile(entities, unit, x, y);
     });
 
-    if (path.length > 0) {
-      return { point, path };
-    }
+    if (path.length > 0) return { point, path };
   }
 
   return null;

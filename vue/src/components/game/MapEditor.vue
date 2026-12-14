@@ -11,7 +11,7 @@
       @click="selectTerrain('water')">Вода</button>
     <button @click="game.resetCamera()">Центр карты</button>
     <button @click="emit('close')">Стандартная карта</button>
-    <span>{{ game.mapTiles.value.length }} клеток</span>
+    <span>{{ game.map.value.tiles.length }} клеток</span>
 
     <select v-model="game.editorTool.value" @change="game.editorSelection.value = null">
       <option value="terrain">Местность</option>
@@ -98,16 +98,13 @@ import type { useRtsGame } from '../../composables/useRtsGame';
 import {
   MIN_SECTIONS,
   MAX_SECTIONS,
-  SECTION_SIZE,
   isValidSectionCount,
 } from '../../game/map/mapModel';
 
 const props = defineProps<{ game: ReturnType<typeof useRtsGame> }>();
 const emit = defineEmits<{ close: [] }>();
 
-const sections = ref(
-  Math.sqrt(props.game.mapTiles.value.length) / SECTION_SIZE,
-);
+const sections = ref(props.game.map.value.sections);
 const scenarioFile = ref<HTMLInputElement | null>(null);
 const isLoading = ref(false);
 const message = ref('');
@@ -179,7 +176,7 @@ const loadScenarioFile = async (event: Event) => {
     const loaded = await props.game.loadScenario(file);
 
     if (loaded) {
-      sections.value = Math.sqrt(props.game.mapTiles.value.length) / SECTION_SIZE;
+      sections.value = props.game.map.value.sections;
       message.value = '';
     }
   } finally {

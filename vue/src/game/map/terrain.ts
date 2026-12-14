@@ -3,13 +3,13 @@ import type { TerrainType } from '../entities/entities';
 import type { Point } from '../movement/pathfinding';
 import {
   createMap,
+  getTileIndex,
   isPointInsideBounds,
   type MapModel,
   type MapBounds,
   type MapCell,
 } from './mapModel';
 
-export const MAP_RADIUS = 12;
 export const RIVER_BRIDGES = [-6, 6];
 
 const RIVER_AMPLITUDE = 1.35;
@@ -66,23 +66,10 @@ export const getTerrainAt = (
   x: number,
   y: number,
 ): TerrainType | null => {
-  if (isInsideMap(x, y) === false) {
-    return null;
-  }
+  if (isInsideMap(x, y) === false) return null;
 
-  const tileX = Math.round(x);
-  const tileY = Math.round(y);
-  const { bounds, size, tiles } = activeMap;
-
-  const index =
-    (tileX - bounds.minX) * size +
-    (tileY - bounds.minY);
-
-  return tiles[index]?.terrain ?? null;
+  return activeMap.tiles[getTileIndex(activeMap, x, y)]?.terrain ?? null;
 };
-
-export const isRiverTile = (x: number, y: number): boolean =>
-  getTerrainAt(x, y) === 'water';
 
 const isBridgeAtTile = (x: number, y: number): boolean =>
   getTerrainAt(x, y) === 'water' &&
@@ -102,9 +89,7 @@ export const canTraverseTerrain = (
   const tileY = Math.round(y);
   const terrain = getTerrainAt(tileX, tileY);
 
-  if (terrain === type) {
-    return true;
-  }
+  if (terrain === type) return true;
 
   return type === 'land' && isBridgeAtTile(tileX, tileY);
 };
@@ -127,16 +112,12 @@ const findBestTileInRing = (
 
   for (let dx = -radius; dx <= radius; dx++) {
     for (let dy = -radius; dy <= radius; dy++) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
-        continue;
-      }
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
 
       const x = origin.x + dx;
       const y = origin.y + dy;
 
-      if (canTraverseTerrain(x, y, terrain) === false || isOccupied(x, y)) {
-        continue;
-      }
+      if (canTraverseTerrain(x, y, terrain) === false || isOccupied(x, y)) continue;
 
       const candidate = { x, y };
       const distance = squaredDistance(candidate, start);
@@ -157,9 +138,7 @@ export const findNearestTerrainTile = (
   terrain: TerrainType,
   isOccupied: (x: number, y: number) => boolean = () => false,
 ): Point | null => {
-  if (Number.isFinite(startX) === false || Number.isFinite(startY) === false) {
-    return null;
-  }
+  if (Number.isFinite(startX) === false || Number.isFinite(startY) === false) return null;
 
   const start = { x: startX, y: startY };
   const bounds = getMapBounds();
@@ -186,9 +165,7 @@ export const findNearestTerrainTile = (
       isOccupied,
     );
 
-    if (best) {
-      return best;
-    }
+    if (best) return best;
   }
 
   return null;
@@ -215,9 +192,7 @@ const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
   for (const tile of map.tiles) {
     const entered = tileIndex(map, tile.x, tile.y);
 
-    if (regions[entered] !== -1 || canTraverseTerrain(tile.x, tile.y, type) === false) {
-      continue;
-    }
+    if (regions[entered] !== -1 || canTraverseTerrain(tile.x, tile.y, type) === false) continue;
 
     regions[entered] = region;
     const queue: { x: number, y: number }[] = [{ x: tile.x, y: tile.y }];
@@ -266,9 +241,7 @@ export const terrainRegion = (
   const tileX = Math.round(x);
   const tileY = Math.round(y);
 
-  if (isPointInsideBounds(tileX, tileY, map.bounds) === false) {
-    return -1;
-  }
+  if (isPointInsideBounds(tileX, tileY, map.bounds) === false) return -1;
 
   return regions[tileIndex(map, tileX, tileY)] ?? -1;
 };

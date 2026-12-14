@@ -14,10 +14,7 @@
     <div v-else-if="singleEntity" class="single-card">
       <div class="card-header">
         <div class="entity-heading">
-          <span
-            class="owner-dot"
-            :style="{ background: singleEntity.color }"
-          ></span>
+          <span class="team-dot" :style="{ background: singleEntity.color }"></span>
           <strong>{{ entityName(singleEntity) }}</strong>
         </div>
 
@@ -34,10 +31,7 @@
       </div>
 
       <div class="hp-track" :title="`${singleEntity.health} / ${singleEntity.maxHealth} HP`">
-        <div
-          class="hp-fill"
-          :style="hpBarStyle(singleEntity)"
-        ></div>
+        <div class="hp-fill" :style="hpBarStyle(singleEntity)"></div>
       </div>
 
       <div class="stat-line">
@@ -50,10 +44,7 @@
         </span>
       </div>
 
-      <div
-        v-if="isWorker(singleEntity)"
-        class="stat-detail"
-      >
+      <div v-if="isWorker(singleEntity)" class="stat-detail">
         Груз:
         {{
           singleEntity.worker.cargo.resourceType
@@ -63,10 +54,7 @@
         {{ singleEntity.worker.cargo.amount }}/{{ WORKER_CARGO_CAPACITY }}
       </div>
 
-      <div
-        v-else-if="singleEntity.kind === 'unit'"
-        class="stat-detail"
-      >
+      <div v-else-if="singleEntity.kind === 'unit'" class="stat-detail">
         Сила: {{ singleEntity.strength }} · Дальн.: {{ singleEntity.attackRange }} ·
         Атака/с: {{ singleEntity.attackSpeed }} · Скор.: {{ singleEntity.movementSpeed }}
       </div>
@@ -79,13 +67,9 @@
     <div v-else class="multi-card">
       <div class="multi-header">Выбрано: {{ entities.length }}</div>
       <div class="multi-list">
-        <div
-          v-for="entity in entities"
-          :key="entity.id"
-          class="multi-item"
-        >
+        <div v-for="entity in entities" :key="entity.id" class="multi-item">
           <div class="multi-row">
-            <span class="owner-dot" :style="{ background: entity.color }"></span>
+            <span class="team-dot" :style="{ background: entity.color }"></span>
             <span class="multi-name">{{ entityName(entity) }}</span>
             <button
               v-if="entity.kind === 'unit'"
@@ -108,13 +92,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import type { CSSProperties } from 'vue';
-import {
-  isWorker,
-  type Entity,
-  type Unit,
-} from '../../game/entities/entities';
+import { computed, type CSSProperties } from 'vue';
+import { isWorker, type Entity, type Unit } from '../../game/entities/entities';
 import { WEAPONS } from '../../game/combat/weapons';
 import { WORKER_CARGO_CAPACITY } from '../../game/entities/unitTypes';
 import { RESOURCE_NAMES } from '../../game/resources/resources';
@@ -135,21 +114,17 @@ const singleEntity = computed(() =>
   props.entities.length === 1 ? props.entities[0] : null,
 );
 
-const weaponFor = (unit: Unit) => WEAPONS[unit.weapon ?? 'spear'];
 
 const entityName = (entity: Entity): string => {
   if (isWorker(entity)) return 'Рабочий';
-  if (entity.kind === 'unit') return weaponFor(entity).name;
+  if (entity.kind === 'unit') return WEAPONS[entity.weapon ?? 'spear'].name;
   return entity.spawnType === 'water' ? 'Причал' : entity.name;
 };
 
 const hpBarStyle = (entity: Entity): CSSProperties => {
   const ratio = Math.max(0, Math.min(1, entity.health / Math.max(1, entity.maxHealth)));
   const background = ratio > 0.5 ? '#4ade80' : ratio > 0.25 ? '#facc15' : '#f87171';
-  return {
-    width: `${ratio * 100}%`,
-    background,
-  };
+  return { width: `${ratio * 100}%`, background };
 };
 </script>
 
@@ -170,9 +145,13 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
   overflow: hidden;
 }
 
+.empty-selection,
+.single-card,
+.multi-card,
+.multi-item {
+}
+
 .empty-selection {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
   color: #94a3b8;
 }
@@ -182,32 +161,28 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
 }
 
 .single-card {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
 }
 
+.card-header,
+.entity-heading,
+.stat-line,
+.multi-row {
+}
+
+.card-header,
+.stat-line {
+}
+
 .card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
 
 .entity-heading {
-  display: flex;
-  align-items: center;
   gap: 7px;
   font-size: 13px;
 }
 
-.owner-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
 
 .hp-track {
   width: 100%;
@@ -227,9 +202,6 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
 }
 
 .stat-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
   color: #cbd5e1;
   font-size: 11px;
@@ -268,8 +240,6 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
 }
 
 .multi-card {
-  display: flex;
-  flex-direction: column;
   gap: 5px;
   height: 100%;
 }
@@ -289,8 +259,6 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
 }
 
 .multi-item {
-  display: flex;
-  flex-direction: column;
   gap: 3px;
   padding: 4px 6px;
   border-radius: 5px;
@@ -298,8 +266,6 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
 }
 
 .multi-row {
-  display: flex;
-  align-items: center;
   gap: 4px;
 }
 

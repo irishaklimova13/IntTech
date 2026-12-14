@@ -1,5 +1,5 @@
-import { createBuilding, createUnit, type Entity } from '../entities/entities';
-import { WEAPONS, type WeaponType } from '../combat/weapons';
+import { createBuilding, createFighter, type Entity } from '../entities/entities';
+import type { WeaponType } from '../combat/weapons';
 import { assignFaction, opponentFaction, playerFaction } from '../nations/factions';
 import { createResourceSource, type ResourceSource } from '../resources/resources';
 
@@ -12,52 +12,12 @@ const startingCamps = [
 export function createStartingEntities(): Entity[] {
   return startingCamps.flatMap(({ faction, side }) => {
     const { color } = faction;
-    const fighter = (x: number, y: number, weapon: WeaponType) => {
-      const profile = WEAPONS[weapon];
+    const fighter = (x: number, y: number, weapon: WeaponType) =>
+      createFighter(x * side, y * side, color, weapon);
 
-      return createUnit(
-        x * side,
-        y * side,
-        color,
-        weapon === 'harpoon' ? 'water' : 'land',
-        {
-          weapon,
-          health: profile.health,
-          maxHealth: profile.health,
-          strength: profile.strength,
-          movementSpeed: profile.speed,
-          attackSpeed: profile.attackSpeed,
-        },
-      );
-    };
-
-    const hut = createBuilding(
-      -7 * side,
-      -7 * side,
-      {
-        name: 'Хижина',
-        color,
-      },
-    );
-
-    const secondHut = createBuilding(
-      -4 * side,
-      -8 * side,
-      {
-        name: 'Хижина',
-        color,
-      },
-    );
-
-    const harbor = createBuilding(
-      -3 * side,
-      -3 * side,
-      {
-        name: 'Причал',
-        color,
-      },
-    );
-
+    const hut = createBuilding(-7 * side, -7 * side, { name: 'Хижина', color });
+    const secondHut = createBuilding(-4 * side, -8 * side, { name: 'Хижина', color });
+    const harbor = createBuilding(-3 * side, -3 * side, { name: 'Причал', color });
     harbor.spawnType = 'water';
 
     const boat = fighter(-3, -1, 'harpoon');

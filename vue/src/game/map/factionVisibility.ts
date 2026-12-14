@@ -2,28 +2,17 @@ import type { Entity } from '../entities/entities';
 import type { Faction, FactionId } from '../nations/types';
 import type { MapModel } from './mapModel';
 
-import {
-  areFactionsAllied,
-  type FactionRelations,
-} from '../diplomacy/relations';
+import { areFactionsAllied, type FactionRelations } from '../diplomacy/relations';
 
-import {
-  createMapMemory,
-  updateMapMemory,
-  type MapMemory,
-} from './mapMemory';
+import { createMapMemory, updateMapMemory, type MapMemory } from './mapMemory';
 
 import {
   calculateVisibility,
-  createVisibilityMap,
   getVisionRadius,
   TileVisibility,
-  type VisibilityMap,
 } from './visibility';
 
 export type FactionMapMemory = Partial<Record<FactionId, MapMemory>>;
-
-type FactionVisibility = Partial<Record<FactionId, VisibilityMap>>;
 
 interface VisibilityCache {
   map: MapModel;
@@ -77,55 +66,6 @@ const createSignature = (
   ]);
 };
 
-const calculateOwnVisibility = (
-  map: MapModel,
-  factions: readonly Faction[],
-  entities: readonly Entity[],
-): FactionVisibility => {
-  const visibility: FactionVisibility = {};
-
-  for (const { id } of factions) {
-    visibility[id] = calculateVisibility(map, entities, id);
-  }
-
-  return visibility;
-};
-
-const mergeVisibility = (
-  target: VisibilityMap,
-  source: VisibilityMap,
-): void => {
-  for (let index = 0; index < source.length; index++) {
-    if (source[index] === TileVisibility.Visible) {
-      target[index] = TileVisibility.Visible;
-    }
-  }
-};
-
-const calculateSharedVisibility = (
-  map: MapModel,
-  factions: readonly Faction[],
-  relations: FactionRelations,
-  ownVisibility: FactionVisibility,
-  factionId: FactionId,
-): VisibilityMap => {
-  const visibility = createVisibilityMap(map);
-
-  for (const faction of factions) {
-    if (!areFactionsAllied(relations, factions, factionId, faction.id)) {
-      continue;
-    }
-
-    const source = ownVisibility[faction.id];
-
-    if (source) {
-      mergeVisibility(visibility, source);
-    }
-  }
-
-  return visibility;
-};
-
 export const createFactionMapMemory = (
   map: MapModel,
   factions: readonly Faction[],
@@ -158,20 +98,19 @@ export const updateFactionMapMemory = (
   }
 
   const memory: FactionMapMemory = {};
-  const ownVisibility = calculateOwnVisibility(
-    map,
-    factions,
-    entities,
-  );
+  const own = new Map(factions.map(({ id }) => [id, calculateVisibility(map, entities, id)]));
 
   for (const { id } of factions) {
-    const visibility = calculateSharedVisibility(
-      map,
-      factions,
-      relations,
-      ownVisibility,
-      id,
-    );
+    const personal = own.get(id)!;
+    let visibility = personal;
+    for (const [otherId, tiles] of own) {
+      if (id === otherId || !areFactionsAllied(relations, factions, id, otherId)) continue;
+      // Never pass an ally's shared vision on to a third faction.
+      if (visibility === personal) visibility = personal.slice();
+      for (let i = 0; i < tiles.length; i++) {
+        if (tiles[i] === TileVisibility.Visible) visibility[i] = TileVisibility.Visible;
+      }
+    }
 
     const previousMemory = previous[id];
 
