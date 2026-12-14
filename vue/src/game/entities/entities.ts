@@ -337,15 +337,15 @@ export const isWorker = (
   );
 };
 
+/** A camp is described by its type, yet health still arrives by its old names. */
+type BuildingCharacteristics = Partial<BuildingType> & { health?: number; maxHealth?: number };
+
 export const createBuilding = (
   x: number,
   y: number,
-  characteristics: Partial<BuildingType> | string = {},
+  characteristics: BuildingCharacteristics | string = {},
 ): Building => {
-  const options: Partial<BuildingType> & {
-    health?: number;
-    maxHealth?: number;
-  } = typeof characteristics === 'string'
+  const options: BuildingCharacteristics = typeof characteristics === 'string'
     ? { color: characteristics }
     : characteristics;
 
