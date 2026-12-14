@@ -19,6 +19,7 @@ import {
   type CombatDiplomacy,
 } from '../game/combat/unitActions';
 import { createTargetSelector } from '../game/scenarios/targetSelection';
+import { parseScenario, serializeScenario } from '../game/scenarios/savedScenario';
 import {
   getFactionRelation,
   type FactionRelation,
@@ -116,15 +117,24 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     entities.value.find(item => item.id === editorSelection.value));
   const editorSelectedResource = computed(() =>
     resourceSources.value.find(item => item.id === editorSelection.value));
-  const editorUpdateEntity = (health: number) => {
+  const editorUpdateHealth = (health: number) => {
     const entity = editorSelectedEntity.value;
-    const faction = factions.value.find(item => item.id === editorFaction.value);
-    if (!isEditing.value || !entity || !faction) return;
+    if (!isEditing.value || !entity) return;
+
     if (!Number.isFinite(health) || health <= 0 || health > entity.maxHealth) {
       editorMessage.value = 'Недопустимое здоровье.';
       return;
     }
-    const candidate = { ...entity, health, hp: health, color: faction.color };
+
+    store.commit('game/EDITOR_ENTITY', { ...entity, health, hp: health });
+  };
+
+  const editorUpdateOwner = () => {
+    const entity = editorSelectedEntity.value;
+    const faction = factions.value.find(item => item.id === editorFaction.value);
+    if (!isEditing.value || !entity || !faction) return;
+
+    const candidate = { ...entity, color: faction.color };
     store.commit('game/EDITOR_ENTITY', assignFaction(candidate, faction));
   };
   const editorUpdateResource = (amount: number) => {
@@ -136,70 +146,132 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
     store.commit('game/EDITOR_RESOURCE', { ...source, amount });
   };
-  const paintTerrain = (x: number, y: number) => {
-    if (!isEditing.value || !isInsideMap(x, y)) return;
-    const entity = entities.value.find(item => item.kind === 'building'
-      ? buildingOccupiesTile(item, x, y) : Math.round(item.x) === x && Math.round(item.y) === y);
-    const resource = resourceSources.value.find(item => item.x === x && item.y === y);
-    const tool = editorTool.value;
-    editorMessage.value = '';
-    if (tool === 'terrain') {
-      if (entity || resource) editorMessage.value = 'Клетка занята.';
-      else store.commit('game/PAINT_TERRAIN', { x, y, terrain: terrainBrush.value });
-      return;
+  const moveEditorObject = (x: number, y: number) => {
+    const id = editorSelection.value;
+    const entity = entities.value.find(item => item.id === id);
+    const resource = resourceSources.value.find(item => item.id === id);
+
+    if (entity) {
+      store.commit('game/EDITOR_ENTITY', { ...entity, x, y });
     }
-    if (tool === 'edit') {
-      editorSelection.value = (entity ?? resource)?.id ?? null;
-      if (entity?.factionId !== undefined) editorFaction.value = entity.factionId;
-      return;
+    if (resource) {
+      store.commit('game/EDITOR_RESOURCE', { ...resource, x, y });
     }
-    if (tool === 'remove') {
-      if (entity || resource) store.commit('game/EDITOR_REMOVE', (entity ?? resource)!.id);
+
+    const moved = [...entities.value, ...resourceSources.value]
+      .find(item => item.id === id);
+
+    if (moved?.x === x && moved.y === y) {
       editorSelection.value = null;
-      return;
+      editorMessage.value = '';
+    } else {
+      editorMessage.value = 'Перемещение невозможно.';
     }
-    if (tool === 'move') {
-      const id = editorSelection.value;
-      if (!id) {
-        editorSelection.value = (entity ?? resource)?.id ?? null;
-        editorMessage.value = 'Выберите новое место.';
-        return;
-      }
-      const old = entities.value.find(item => item.id === id);
-      const source = resourceSources.value.find(item => item.id === id);
-      if (old) store.commit('game/EDITOR_ENTITY', { ...old, x, y });
-      if (source) store.commit('game/EDITOR_RESOURCE', { ...source, x, y });
-      const moved = [...entities.value, ...resourceSources.value].find(item => item.id === id);
-      if (moved?.x === x && moved.y === y) editorSelection.value = null;
-      else editorMessage.value = 'Перемещение невозможно.';
-      return;
+  };
+
+  const placeEditorResource = (x: number, y: number) => {
+    let id: string;
+    do {
+      id = `editor_resource_${++resourceSequence}`;
+    } while (resourceSources.value.some(item => item.id === id) ||
+      entities.value.some(item => item.id === id));
+    const source = createResourceSource(
+      id, editorResource.value, x, y, editorAmount.value,
+    );
+
+    store.commit('game/EDITOR_RESOURCE', source);
+
+    if (!resourceSources.value.some(item => item.id === id)) {
+      editorMessage.value = 'Источник не размещён.';
     }
-    if (entity || resource) { editorMessage.value = 'Клетка занята.'; return; }
-    if (tool === 'resource') {
-      const id = `editor_resource_${++resourceSequence}`;
-      const source = createResourceSource(id, editorResource.value, x, y, editorAmount.value);
-      store.commit('game/EDITOR_RESOURCE', source);
-      if (!resourceSources.value.some(item => item.id === id)) {
-        editorMessage.value = 'Источник не размещён.';
-      }
-      return;
-    }
+  };
+
+  const placeEditorEntity = (x: number, y: number) => {
     const faction = factions.value.find(item => item.id === editorFaction.value);
     if (!faction) return;
+
     let candidate: Entity;
-    if (tool === 'building') {
+
+    if (editorTool.value === 'building') {
       const type = getBuildingType(editorBuilding.value);
       if (!type) return;
       candidate = createBuilding(x, y, type);
     } else {
       const kind = editorUnit.value;
-      candidate = kind === 'worker' ? createWorker(x, y, faction.color)
-        : createUnit(x, y, faction.color, kind === 'harpoon' ? 'water' : 'land', { weapon: kind });
+      const terrain = kind === 'harpoon' ? 'water' : 'land';
+
+      candidate = kind === 'worker'
+        ? createWorker(x, y, faction.color)
+        : createUnit(x, y, faction.color, terrain, { weapon: kind });
+    }
+
+    if (entities.value.some(item => item.id === candidate.id) ||
+        resourceSources.value.some(item => item.id === candidate.id)) {
+      editorMessage.value = 'Идентификатор занят. Повторите размещение.';
+      return;
     }
     candidate.color = faction.color;
     store.commit('game/EDITOR_ENTITY', assignFaction(candidate, faction));
+
     if (!entities.value.some(item => item.id === candidate.id)) {
       editorMessage.value = 'Размещение невозможно: проверьте местность и свободное место.';
+    }
+  };
+
+  const paintTerrain = (x: number, y: number) => {
+    if (!isEditing.value || !isInsideMap(x, y)) return;
+
+    const entity = entities.value.find(item => item.kind === 'building'
+      ? buildingOccupiesTile(item, x, y)
+      : Math.round(item.x) === x && Math.round(item.y) === y);
+    const resource = resourceSources.value.find(item => item.x === x && item.y === y);
+    const object = entity ?? resource;
+    const tool = editorTool.value;
+
+    editorMessage.value = '';
+
+    if (tool === 'terrain') {
+      if (object) {
+        editorMessage.value = 'Клетка занята.';
+      } else {
+        store.commit('game/PAINT_TERRAIN', { x, y, terrain: terrainBrush.value });
+      }
+      return;
+    }
+
+    if (tool === 'edit') {
+      editorSelection.value = object?.id ?? null;
+      if (entity?.factionId !== undefined) {
+        editorFaction.value = entity.factionId;
+      }
+      return;
+    }
+
+    if (tool === 'remove') {
+      if (object) store.commit('game/EDITOR_REMOVE', object.id);
+      editorSelection.value = null;
+      return;
+    }
+
+    if (tool === 'move') {
+      if (!editorSelection.value) {
+        editorSelection.value = object?.id ?? null;
+        editorMessage.value = 'Выберите новое место.';
+      } else {
+        moveEditorObject(x, y);
+      }
+      return;
+    }
+
+    if (object) {
+      editorMessage.value = 'Клетка занята.';
+      return;
+    }
+
+    if (tool === 'resource') {
+      placeEditorResource(x, y);
+    } else {
+      placeEditorEntity(x, y);
     }
   };
   const isCustomScene = ref(false);
@@ -908,6 +980,24 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     resetCamera();
   };
 
+  const openEditor = () => {
+    isCustomScene.value = true;
+    isEditing.value = true;
+    gameStatus.value = 'ready';
+
+    editorSelection.value = null;
+    editorFaction.value = playerFactionId.value;
+    editorTool.value = 'terrain';
+    terrainBrush.value = 'land';
+    editorMessage.value = '';
+
+    store.commit('game/SET_SELECTION', []);
+
+    resetSceneControls();
+
+    gameMessage.value = 'Редактирование текущей карты.';
+  };
+
   const createCustomScene = (sections: number): boolean => {
     if (!isValidSectionCount(sections)) return false;
     editorSelection.value = null;
@@ -922,6 +1012,57 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     resetSceneControls();
     gameMessage.value = 'Редактирование пользовательской карты.';
     return true;
+  };
+
+  const saveScenario = (): boolean => {
+    if (!isEditing.value || !isCustomScene.value) return false;
+    try {
+      const text = serializeScenario(gameState.value);
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'scenario.json';
+      try {
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      editorMessage.value = 'Файл сценария подготовлен к скачиванию.';
+      return true;
+    } catch (error) {
+      editorMessage.value = error instanceof Error ? error.message : 'Ошибка сохранения.';
+      return false;
+    }
+  };
+
+  const loadScenario = async (file: File): Promise<boolean> => {
+    if (!isEditing.value) return false;
+    try {
+      const scenario = parseScenario(await file.text());
+      if (!isEditing.value) return false;
+      store.commit('game/LOAD_SCENARIO', scenario);
+      store.commit('game/CONFIGURE_RANDOM', random);
+      sceneInitialized = true;
+      isCustomScene.value = true;
+      isEditing.value = true;
+      gameStatus.value = 'ready';
+      editorSelection.value = null;
+      editorFaction.value = playerFactionId.value;
+      editorTool.value = 'terrain';
+      terrainBrush.value = 'land';
+      resourceSequence = 0;
+      store.commit('game/SET_SELECTION', []);
+      resetSceneControls();
+      gameMessage.value = 'Редактирование загруженного сценария.';
+      editorMessage.value = 'Сценарий загружен.';
+      return true;
+    } catch (error) {
+      editorMessage.value = error instanceof Error ? error.message : 'Ошибка загрузки.';
+      return false;
+    }
   };
 
   const loadStandardScene = () => {
@@ -1184,11 +1325,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   return {
     cameraX, cameraY, zoom,
     canCommand, isEditing, isCustomScene,
-    createCustomScene, loadStandardScene, terrainBrush, paintTerrain,
+    openEditor, createCustomScene, loadStandardScene, terrainBrush, paintTerrain,
+    saveScenario, loadScenario,
     editorTool, editorFaction, editorUnit, editorBuilding, editorResource,
     editorAmount, editorMessage, editorSelection, editorStock,
     editorAddFaction, editorUpdateFaction, editorSelectedEntity, editorSelectedResource,
-    editorUpdateEntity, editorUpdateResource,
+    editorUpdateHealth, editorUpdateOwner, editorUpdateResource,
     viewportW, viewportH,
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
     canControlSelectedBuilding, canSpawnCombatFromSelected,
