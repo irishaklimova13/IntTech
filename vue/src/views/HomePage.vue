@@ -56,10 +56,9 @@ const selectBuildingType = (type: BuildingType) => {
   isBuildMenuOpen.value = false;
 };
 const openEditor = () => {
-  if (!window.confirm('Создать новую карту? Текущая сцена будет заменена.')) return;
   cancelBuilding();
   isBuildMenuOpen.value = false;
-  game.createCustomScene(5);
+  game.openEditor();
 };
 
 const closeEditor = () => {

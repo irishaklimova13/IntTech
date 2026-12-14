@@ -163,6 +163,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
 
     if (moved?.x === x && moved.y === y) {
       editorSelection.value = null;
+      editorMessage.value = '';
     } else {
       editorMessage.value = 'Перемещение невозможно.';
     }
@@ -979,6 +980,24 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     resetCamera();
   };
 
+  const openEditor = () => {
+    isCustomScene.value = true;
+    isEditing.value = true;
+    gameStatus.value = 'ready';
+
+    editorSelection.value = null;
+    editorFaction.value = playerFactionId.value;
+    editorTool.value = 'terrain';
+    terrainBrush.value = 'land';
+    editorMessage.value = '';
+
+    store.commit('game/SET_SELECTION', []);
+
+    resetSceneControls();
+
+    gameMessage.value = 'Редактирование текущей карты.';
+  };
+
   const createCustomScene = (sections: number): boolean => {
     if (!isValidSectionCount(sections)) return false;
     editorSelection.value = null;
@@ -1306,7 +1325,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   return {
     cameraX, cameraY, zoom,
     canCommand, isEditing, isCustomScene,
-    createCustomScene, loadStandardScene, terrainBrush, paintTerrain,
+    openEditor, createCustomScene, loadStandardScene, terrainBrush, paintTerrain,
     saveScenario, loadScenario,
     editorTool, editorFaction, editorUnit, editorBuilding, editorResource,
     editorAmount, editorMessage, editorSelection, editorStock,

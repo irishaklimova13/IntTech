@@ -7,6 +7,7 @@ import game, { type GameState } from '../../src/store/game';
 import { createMap } from '../../src/game/map/mapModel';
 import {
   createUnit,
+  createWorker,
   createBuilding,
 } from '../../src/game/entities/entities';
 import { getBuildingType } from '../../src/game/entities/buildings';
@@ -235,7 +236,9 @@ test('scenario rejects entities outside the map', () => {
   const store = createTestScene();
   const scenario = createSavedScenario(store.state.game);
 
-  scenario.entities[0]!.x = 1000;
+  const entity = scenario.entities[0];
+  assert.ok(entity);
+  entity.x = 1000;
 
   assert.throws(() => parseScenario(JSON.stringify(scenario)));
 });
@@ -244,7 +247,10 @@ test('scenario rejects duplicate entity identifiers', () => {
   const store = createTestScene();
   const scenario = createSavedScenario(store.state.game);
 
-  scenario.entities[1]!.id = scenario.entities[0]!.id;
+  const [first, second] = scenario.entities;
+  assert.ok(first);
+  assert.ok(second);
+  second.id = first.id;
 
   assert.throws(() => parseScenario(JSON.stringify(scenario)));
 });
@@ -253,8 +259,9 @@ test('scenario rejects overlapping entities', () => {
   const store = createTestScene();
   const scenario = createSavedScenario(store.state.game);
 
-  const first = scenario.entities[0]!;
-  const second = scenario.entities[1]!;
+  const [first, second] = scenario.entities;
+  assert.ok(first);
+  assert.ok(second);
 
   second.x = first.x;
   second.y = first.y;
@@ -266,7 +273,9 @@ test('scenario rejects negative faction stocks', () => {
   const store = createTestStore();
   const scenario = createSavedScenario(store.state.game);
 
-  scenario.nationResourceStocks[1]!.gold = -100;
+  const stock = scenario.nationResourceStocks[1];
+  assert.ok(stock);
+  stock.gold = -100;
 
   assert.throws(() => parseScenario(JSON.stringify(scenario)));
 });
@@ -275,7 +284,9 @@ test('invalid scenario does not replace the active map', () => {
   const store = createTestScene(2);
   const scenario = createSavedScenario(store.state.game);
 
-  scenario.entities[0]!.x = 1000;
+  const entity = scenario.entities[0];
+  assert.ok(entity);
+  entity.x = 1000;
 
   store.commit('game/CREATE_CUSTOM_SCENE', createMap(10));
 
@@ -291,7 +302,9 @@ test('new entities receive unique IDs after scenario loading', () => {
   const store = createTestScene();
   const scenario = createSavedScenario(store.state.game);
 
-  scenario.entities[0]!.id = 'unit_100000';
+  const entity = scenario.entities[0];
+  assert.ok(entity);
+  entity.id = 'unit_100000';
 
   const loaded = parseScenario(JSON.stringify(scenario));
 
@@ -305,4 +318,63 @@ test('new entities receive unique IDs after scenario loading', () => {
   assert.ok(
     store.state.game.entities.every(entity => entity.id !== unit.id),
   );
+});
+
+test('scenario restores a worker with initial characteristics', () => {
+  const store = createTestStore();
+  const worker = { ...createWorker(-2, -2), factionId: 1 };
+  store.commit('game/EDITOR_ENTITY', worker);
+  assert.equal(store.state.game.entities.length, 1);
+  const scenario = parseScenario(serializeScenario(store.state.game));
+  store.commit('game/CREATE_CUSTOM_SCENE', createMap(3));
+  store.commit('game/LOAD_SCENARIO', scenario);
+  const restored = store.state.game.entities.find(entity => entity.id === worker.id);
+  assert.ok(restored && restored.kind === 'unit');
+  assert.equal(restored.role, 'worker');
+  assert.equal(restored.factionId, worker.factionId);
+  assert.equal(restored.health, worker.health);
+  assert.equal(restored.movementSpeed, worker.movementSpeed);
+  assert.deepEqual(restored.worker, worker.worker);
+});
+
+test('scenario preserves three factions and mixed diplomatic relations', () => {
+  const store = createTestScene();
+  const state = store.state.game;
+  const third = state.nextFactionId;
+  store.commit('game/ADD_FACTION', {
+    faction: { id: third, name: 'Third nation', color: '#22c55e', isEnemy: true },
+    base: [],
+  });
+  store.commit('game/SET_FACTION_RELATION', {
+    first: 1, second: third, relation: 'allied',
+  });
+  const before = createSavedScenario(state);
+  assert.equal(before.factions.length, 3);
+  assert.equal(before.factionRelations[`1:${third}`], 'allied');
+  assert.equal(before.factionRelations[`2:${third}`], 'rival');
+  const loaded = parseScenario(serializeScenario(state));
+  store.commit('game/CREATE_CUSTOM_SCENE', createMap(3));
+  store.commit('game/LOAD_SCENARIO', loaded);
+  assert.deepEqual(state.factions, before.factions);
+  assert.deepEqual(state.factionRelations, before.factionRelations);
+  assert.deepEqual(state.nationResourceStocks, before.nationResourceStocks);
+});
+
+test('scenario rejects malformed unit pose', () => {
+  const store = createTestScene();
+  const scenario = createSavedScenario(store.state.game);
+  const unit = scenario.entities.find(entity => entity.kind === 'unit');
+  assert.ok(unit && unit.kind === 'unit');
+  unit.pose = { moving: false, phase: 0, facingX: 1, facingY: 0, direction: 99 };
+  assert.throws(() => parseScenario(JSON.stringify(scenario)));
+});
+
+test('scenario rejects invalid worker cargo', () => {
+  const store = createTestStore();
+  store.commit('game/EDITOR_ENTITY', { ...createWorker(-2, -2), factionId: 1 });
+  const scenario = createSavedScenario(store.state.game);
+  const unit = scenario.entities[0];
+  assert.ok(unit && unit.kind === 'unit' && unit.worker);
+  unit.worker.cargo.amount = -1;
+  assert.throws(() => parseScenario(JSON.stringify(scenario)));
 });
