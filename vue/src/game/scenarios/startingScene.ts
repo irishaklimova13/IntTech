@@ -84,43 +84,15 @@ export function createStartingEntities(): Entity[] {
   });
 }
 
-/** Starting resource sources for both camps. */
 export function createStartingResources(): ResourceSource[] {
-  return ([1, -1] as const).flatMap((side) => {
+  return startingCamps.flatMap(({ side }) => {
     const suffix = side === 1 ? '1' : '2';
 
     return [
-      createResourceSource(
-        `wood_${suffix}`,
-        'wood',
-        -10 * side,
-        -7 * side,
-        100,
-      ),
-
-      createResourceSource(
-        `stone_${suffix}`,
-        'stone',
-        -7 * side,
-        -10 * side,
-        100,
-      ),
-
-      createResourceSource(
-        `ore_${suffix}`,
-        'ore',
-        -4 * side,
-        -11 * side,
-        100,
-      ),
-
-      createResourceSource(
-        `gold_${suffix}`,
-        'gold',
-        -11 * side,
-        -4 * side,
-        100,
-      ),
+      createResourceSource(`wood_${suffix}`, 'wood', -10 * side, -7 * side, 100),
+      createResourceSource(`stone_${suffix}`, 'stone', -7 * side, -10 * side, 100),
+      createResourceSource(`ore_${suffix}`, 'ore', -4 * side, -11 * side, 100),
+      createResourceSource(`gold_${suffix}`, 'gold', -11 * side, -4 * side, 100),
     ];
   });
 }

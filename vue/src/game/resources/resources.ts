@@ -38,32 +38,21 @@ export const createResourceSource = (
   type,
   x,
   y,
-  amount: Number.isFinite(amount)
-    ? Math.max(0, Math.floor(amount))
-    : 0,
+  amount: Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0,
 });
 
-export const takeResource = (
-  source: ResourceSource,
-  amount: number,
-): number => {
+export const takeResource = (source: ResourceSource, amount: number): number => {
   if (!Number.isFinite(amount) || amount <= 0) {
     return 0;
   }
 
-  const extracted = Math.min(
-    source.amount,
-    Math.floor(amount),
-  );
-
+  const extracted = Math.min(source.amount, Math.floor(amount));
   source.amount -= extracted;
-
   return extracted;
 };
 
-export const isResourceDepleted = (
-  source: ResourceSource,
-): boolean => source.amount <= 0;
+export const isResourceDepleted = (source: ResourceSource): boolean =>
+  source.amount <= 0;
 
 export const addNationResource = (
   stocks: NationResourceStocks,
@@ -76,7 +65,6 @@ export const addNationResource = (
   }
 
   const stock = stocks[nationId] ?? createResourceStock();
-
   stocks[nationId] = stock;
   stock[type] += Math.floor(amount);
 };

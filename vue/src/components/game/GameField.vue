@@ -279,12 +279,8 @@ const terrainTileStyle = (
   y: number,
   color: string | undefined,
 ): CSSProperties => {
-  const iso = worldToIso(x, y);
-  return {
-    left: `${iso.x - cameraX.value + viewportW.value / 2}px`,
-    top: `${iso.y - cameraY.value + viewportH.value / 2}px`,
-    backgroundColor: color,
-  };
+  const { left, top } = screenPosition(x, y);
+  return { ...positionStyle(left, top), backgroundColor: color };
 };
 
 const screenPosition = (x: number, y: number) => {

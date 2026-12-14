@@ -66,7 +66,7 @@ export const getTerrainAt = (
   x: number,
   y: number,
 ): TerrainType | null => {
-  if (!isInsideMap(x, y)) {
+  if (isInsideMap(x, y) === false) {
     return null;
   }
 
@@ -134,7 +134,7 @@ const findBestTileInRing = (
       const x = origin.x + dx;
       const y = origin.y + dy;
 
-      if (!canTraverseTerrain(x, y, terrain) || isOccupied(x, y)) {
+      if (canTraverseTerrain(x, y, terrain) === false || isOccupied(x, y)) {
         continue;
       }
 
@@ -157,7 +157,7 @@ export const findNearestTerrainTile = (
   terrain: TerrainType,
   isOccupied: (x: number, y: number) => boolean = () => false,
 ): Point | null => {
-  if (!Number.isFinite(startX) || !Number.isFinite(startY)) {
+  if (Number.isFinite(startX) === false || Number.isFinite(startY) === false) {
     return null;
   }
 
@@ -192,4 +192,83 @@ export const findNearestTerrainTile = (
   }
 
   return null;
+};
+
+const NEIGHBOURS = [
+  { dx: 1, dy: 0 },
+  { dx: -1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: 0, dy: -1 },
+];
+
+const tileIndex = (map: MapModel, x: number, y: number): number =>
+  (x - map.bounds.minX) * map.size + (y - map.bounds.minY);
+
+/**
+ * Flood fill of orthogonally joined tiles: a route never cuts a corner, so tiles
+ * joined by a corner alone are as unreachable as tiles across water.
+ */
+const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
+  const regions = new Int16Array(map.size * map.size).fill(-1);
+  let region = 0;
+
+  for (const tile of map.tiles) {
+    const entered = tileIndex(map, tile.x, tile.y);
+
+    if (regions[entered] !== -1 || canTraverseTerrain(tile.x, tile.y, type) === false) {
+      continue;
+    }
+
+    regions[entered] = region;
+    const queue: { x: number, y: number }[] = [{ x: tile.x, y: tile.y }];
+
+    for (let head = 0; head < queue.length; head++) {
+      const from = queue[head];
+
+      for (const { dx, dy } of NEIGHBOURS) {
+        const nextX = from.x + dx;
+        const nextY = from.y + dy;
+        const next = tileIndex(map, nextX, nextY);
+
+        if (regions[next] === -1 && canTraverseTerrain(nextX, nextY, type)) {
+          regions[next] = region;
+          queue.push({ x: nextX, y: nextY });
+        }
+      }
+    }
+
+    region += 1;
+  }
+
+  return regions;
+};
+
+// Regions depend on terrain only, so they outlive every unit and every order.
+const regionsByMap = new WeakMap<MapModel, Map<TerrainType, Int16Array>>();
+
+/**
+ * Number of the walkable area of a tile, or -1 when the tile cannot be entered.
+ * Different numbers mean terrain separates the tiles, so no route joins them:
+ * buildings only ever block extra tiles.
+ */
+export const terrainRegion = (
+  x: number,
+  y: number,
+  type: TerrainType,
+): number => {
+  const map = activeMap;
+  const byType = regionsByMap.get(map) ?? new Map<TerrainType, Int16Array>();
+  const regions = byType.get(type) ?? buildRegions(map, type);
+
+  byType.set(type, regions);
+  regionsByMap.set(map, byType);
+
+  const tileX = Math.round(x);
+  const tileY = Math.round(y);
+
+  if (isPointInsideBounds(tileX, tileY, map.bounds) === false) {
+    return -1;
+  }
+
+  return regions[tileIndex(map, tileX, tileY)] ?? -1;
 };

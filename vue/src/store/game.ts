@@ -1,7 +1,14 @@
+import { STARTING_RESOURCES } from '../game/resources/costs';
 import type { Module } from 'vuex';
 
 import type { WeaponType } from '../game/combat/weapons';
-import type { Entity, UnitRole, TerrainType, ResourceType } from '../game/entities/entities';
+import {
+  restoreEntityCharacteristics,
+  type Entity,
+  type UnitRole,
+  type TerrainType,
+  type ResourceType,
+} from '../game/entities/entities';
 
 import { advanceFrame } from '../game/core/frame';
 
@@ -35,14 +42,12 @@ import {
 } from '../game/diplomacy/relations';
 
 import {
-  createResourceStock,
   type ResourceSource,
   type NationResourceStocks,
 } from '../game/resources/resources';
 
 import { canAddEntity } from '../game/movement/collision';
 import { buildingOccupiesTile } from '../game/entities/buildings';
-import { restoreEntityCharacteristics } from '../game/entities/entities';
 
 const occupies = (entity: Entity, x: number, y: number): boolean =>
   entity.kind === 'building' ? buildingOccupiesTile(entity, x, y)
@@ -70,6 +75,7 @@ export type GameEventPayload =
       type: 'ENTITY_ADDED';
       entity: Entity;
       placement?: 'factionBase' | 'factionUnit';
+      purchase?: boolean;
     }
   | {
       type: 'ENTITY_REMOVED';
@@ -93,6 +99,7 @@ export type GameEventPayload =
       buildingId: string;
       weapon?: WeaponType;
       role?: UnitRole;
+      factionId?: FactionId;
     }
   | {
       type: 'ATTACK_REQUESTED';
@@ -139,6 +146,11 @@ export type GameEventPayload =
 
 export type GameEvent = GameEventPayload & { id: number };
 
+export type FramePayload = number | {
+  deltaSeconds: number;
+  autoCombat?: boolean;
+};
+
 export interface GameState {
   factions: Faction[];
   factionRelations: FactionRelations;
@@ -151,6 +163,7 @@ export interface GameState {
   entities: Entity[];
   resourceSources: ResourceSource[];
   nationResourceStocks: NationResourceStocks;
+  economyMessage: string;
   events: GameEvent[];
   nextEventId: number;
 }
@@ -175,7 +188,7 @@ const createNationState = () => {
   const nationResourceStocks: NationResourceStocks = {};
   for (const { id } of initial.factions) {
     initializeFactionRelations(factionRelations, initial.factions, id);
-    nationResourceStocks[id] = createResourceStock();
+    nationResourceStocks[id] = { ...STARTING_RESOURCES };
   }
   return { ...initial, factionRelations, nationResourceStocks };
 };
@@ -192,6 +205,7 @@ const clearScene = (state: GameState) => {
   state.combatVisuals = [];
   state.entities = [];
   state.resourceSources = [];
+  state.economyMessage = '';
   state.nationResourceStocks = {};
   state.events = [];
 };
@@ -238,6 +252,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       mapTiles: map.tiles,
       entities: [],
       resourceSources: [],
+      economyMessage: '',
       events: [],
       nextEventId: 1,
     };
@@ -253,9 +268,6 @@ const game: Module<GameState, Record<string, unknown>> = {
     entities: (state) => state.entities,
 
     resourceSources: (state) => state.resourceSources,
-
-    nationResourceStocks: (state) =>
-      state.nationResourceStocks,
 
     pendingEvents: (state) => state.events,
 
@@ -347,7 +359,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.nextFactionId++;
       state.factions.push(faction);
       initializeFactionRelations(state.factionRelations, state.factions, faction.id);
-      state.nationResourceStocks[faction.id] = createResourceStock();
+      state.nationResourceStocks[faction.id] = { ...STARTING_RESOURCES };
       for (const entity of base) {
         enqueueEvent(state, { type: 'ENTITY_ADDED', entity, placement: 'factionBase' });
       }
@@ -457,7 +469,14 @@ const game: Module<GameState, Record<string, unknown>> = {
       runtimeFor(state, random);
     },
 
-    PROCESS_FRAME(state, deltaSeconds: number) {
+    PROCESS_FRAME(state, payload: FramePayload) {
+      const deltaSeconds = typeof payload === 'number'
+        ? payload
+        : payload.deltaSeconds;
+      const autoCombat = typeof payload === 'number'
+        ? true
+        : (payload.autoCombat ?? true);
+
       setActiveMap(state.map);
 
       const runtime = runtimeFor(state);
@@ -478,12 +497,16 @@ const game: Module<GameState, Record<string, unknown>> = {
         {
           sources: state.resourceSources,
           stocks: state.nationResourceStocks,
+          report: (message: string) => {
+            state.economyMessage = message;
+          },
           factionIds: new Set(state.factions.map(({ id }) => id)),
           playerFactionId: state.playerFactionId,
           diplomacy: {
             factions: state.factions,
             factionRelations: state.factionRelations,
           },
+          autoCombat,
         },
       );
 
@@ -518,8 +541,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       commit('ENQUEUE_EVENT', payload);
     },
 
-    processFrame({ commit }, deltaSeconds: number) {
-      commit('PROCESS_FRAME', deltaSeconds);
+    processFrame({ commit }, payload: FramePayload) {
+      commit('PROCESS_FRAME', payload);
     },
 
     clear({ commit }) {

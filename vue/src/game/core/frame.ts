@@ -1,3 +1,10 @@
+import {
+  BUILDING_COSTS,
+  UNIT_COSTS,
+  missingCost,
+  spendCost,
+} from '../resources/costs';
+import { defaultWeapon } from '../combat/weapons';
 import type { GameEvent } from '../../store/game';
 
 import {
@@ -7,6 +14,7 @@ import {
 } from '../map/terrain';
 
 import {
+  isWorker,
   movementSpeed,
   restoreEntityCharacteristics,
   type Building,
@@ -39,7 +47,6 @@ import {
 
 import { findPath } from '../movement/pathfinding';
 import { updateUnitPose } from '../presentation/unitPresentation';
-import { isWorker } from '../entities/entities';
 import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
 import type { ResourceSource, NationResourceStocks } from '../resources/resources';
 import type { FactionId } from '../nations/types';
@@ -47,9 +54,11 @@ import type { FactionId } from '../nations/types';
 interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
+  report?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
   diplomacy?: CombatDiplomacy;
+  autoCombat?: boolean;
 }
 
 type Combat = ReturnType<typeof createUnitActions>;
@@ -74,29 +83,32 @@ const DETOUR_ANGLES = [
   Math.PI * 0.65,
 ];
 
-const findUnit = (entities: Entity[], id: string) =>
-  entities.find(
+const findUnit = (entities: Entity[], id: string) => {
+  return entities.find(
     (entity): entity is Unit =>
       entity.kind === 'unit' && entity.id === id,
   );
+};
 
-const findBuilding = (entities: Entity[], id: string) =>
-  entities.find(
+const findBuilding = (entities: Entity[], id: string) => {
+  return entities.find(
     (entity): entity is Building =>
       entity.kind === 'building' && entity.id === id,
   );
+};
 
 const isNearBuilding = (
   x: number,
   y: number,
   entities: Entity[],
-): boolean =>
-  entities.some(
+): boolean => {
+  return entities.some(
     (entity) =>
       entity.kind === 'building' &&
       distanceFromBuildingFootprint(x, y, entity) <
         UNIT_SEPARATION - EPSILON,
   );
+};
 
 const isBlockedFor = (
   entities: Entity[],
@@ -118,8 +130,8 @@ const findUnitPath = (
   unit: Unit,
   target: Position,
   entities: Entity[],
-) =>
-  findPath(
+) => {
+  return findPath(
     unit.x,
     unit.y,
     target.x,
@@ -159,6 +171,7 @@ const findUnitPath = (
       );
     },
   );
+};
 
 const executeCombatCommand = (
   unit: Unit,
@@ -219,15 +232,15 @@ const startNextQueuedCommand = (
   entities: Entity[],
   combat?: Combat,
 ): void => {
+  const supportedCommands = [
+    'MOVE',
+    'ATTACK_MOVE',
+    'ATTACK',
+    'HEAL',
+  ];
+
   while (!unit.activeCommand && unit.commandsQueue.length > 0) {
     const nextCommand = unit.commandsQueue.shift()!;
-
-    const supportedCommands = [
-      'MOVE',
-      'ATTACK_MOVE',
-      'ATTACK',
-      'HEAL',
-    ];
 
     if (supportedCommands.includes(nextCommand.type)) {
       startMoveCommand(
@@ -415,8 +428,8 @@ const isRallyPositionOccupied = (
   unit: Unit,
   x: number,
   y: number,
-): boolean =>
-  entities.some((entity) => {
+): boolean => {
+  return entities.some((entity) => {
     if (entity.id === unit.id) {
       return false;
     }
@@ -451,13 +464,15 @@ const isRallyPositionOccupied = (
       ) < 0.85
     );
   });
+};
 
 const isAllowedSpawnBuilding = (
   building: Building,
   resources?: FrameResources,
+  requesterFactionId?: FactionId,
 ): boolean => {
   if (building.factionId === undefined) {
-    return true;
+    return false;
   }
 
   if (
@@ -467,10 +482,61 @@ const isAllowedSpawnBuilding = (
     return false;
   }
 
+  const allowedFactionId = requesterFactionId ?? resources?.playerFactionId;
   return (
-    resources?.playerFactionId === undefined ||
-    building.factionId === resources.playerFactionId
+    allowedFactionId === undefined ||
+    building.factionId === allowedFactionId
   );
+};
+
+const canPlaceBuildingOnTerrain = (building: Building): boolean => {
+  const size = Math.floor(building.sizeTiles);
+  for (let dx = 0; dx < size; dx++) {
+    for (let dy = 0; dy < size; dy++) {
+      const x = building.x + dx;
+      const y = building.y + dy;
+      if (!isInsideMap(x, y) || !canTraverseTerrain(x, y, 'land')) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const purchaseEntity = (
+  entities: Entity[],
+  entity: Entity,
+  resources?: FrameResources,
+): void => {
+  let cost;
+  if (entity.kind === 'building') {
+    cost = BUILDING_COSTS[entity.typeId];
+  } else if (isWorker(entity)) {
+    cost = UNIT_COSTS.worker;
+  } else {
+    const weapon = entity.weapon ?? defaultWeapon(entity.color);
+    cost = UNIT_COSTS[weapon];
+  }
+  const stock = entity.factionId === undefined
+    ? undefined
+    : resources?.stocks[entity.factionId];
+  if (!cost || !stock) {
+    resources?.report?.('Не найдены стоимость или запасы нации.');
+    return;
+  }
+  const missing = missingCost(stock, cost);
+  if (missing) {
+    resources?.report?.(`Недостаточно ресурсов: ${missing}`);
+    return;
+  }
+  const validTerrain = entity.kind !== 'building' || canPlaceBuildingOnTerrain(entity);
+  if (!validTerrain || !canAddEntity(entity, entities)) {
+    resources?.report?.('Нельзя разместить объект в этом месте.');
+    return;
+  }
+  addEntity(entities, entity);
+  spendCost(stock, cost);
+  resources?.report?.('');
 };
 
 const handleSpawnRequest = (
@@ -484,10 +550,34 @@ const handleSpawnRequest = (
     event.buildingId,
   );
 
-  if (!building || !isAllowedSpawnBuilding(building, resources)) {
+  if (!building || !isAllowedSpawnBuilding(building, resources, event.factionId)) {
     return;
   }
 
+  const report =
+    event.factionId === undefined || event.factionId === resources?.playerFactionId
+      ? resources?.report
+      : undefined;
+
+  let cost = UNIT_COSTS.worker;
+  if (event.role !== 'worker') {
+    const weapon = building.spawnType === 'water'
+      ? 'harpoon'
+      : event.weapon ?? defaultWeapon(building.color);
+    cost = UNIT_COSTS[weapon];
+  }
+  const stock = building.factionId === undefined
+    ? undefined
+    : resources?.stocks[building.factionId];
+  const missing = missingCost(stock, cost);
+  if (missing) {
+    report?.(`Недостаточно ресурсов: ${missing}`);
+    return;
+  }
+  if (!stock) {
+    report?.('Недостаточно ресурсов: запасы нации не найдены');
+    return;
+  }
   const unit = spawnFromBuilding(
     entities,
     building,
@@ -495,9 +585,13 @@ const handleSpawnRequest = (
     event.role,
   );
 
-  if (!unit || !combat) {
+  if (!unit) {
+    report?.('Не удалось создать персонажа: нет места или достигнут лимит.');
     return;
   }
+  spendCost(stock, cost);
+  report?.('');
+  if (!combat) return;
 
   combat.effect(building.id).smoke = 1.5;
 
@@ -564,8 +658,13 @@ const handleAttackOrHealRequest = (
   }
 
   if (event.type === 'ATTACK_REQUESTED') {
+    delete unit.boardingTargetId;
     unit.commandsQueue = [];
-    combat.cancel(unit);
+    // Re-issuing an order against the target a fighter is already swinging at must not
+    // discard the prepared blow: cancelling leaves the paid cooldown behind.
+    if (!combat.isAttacking(unit.id, event.targetId)) {
+      combat.cancel(unit);
+    }
   }
 
   startMoveCommand(unit, command, entities, combat);
@@ -664,7 +763,9 @@ const applyEvents = (
           const index = resources.sources.findIndex(
             (source) => source.id === event.resourceId,
           );
-          if (index !== -1) resources.sources.splice(index, 1);
+          if (index !== -1) {
+            resources.sources.splice(index, 1);
+          }
         }
         break;
       }
@@ -680,9 +781,14 @@ const applyEvents = (
         break;
       }
 
-      case 'ENTITY_ADDED':
-        addEntity(entities, event.entity);
+      case 'ENTITY_ADDED': {
+        if (!event.purchase) {
+          addEntity(entities, event.entity);
+          break;
+        }
+        purchaseEntity(entities, event.entity, resources);
         break;
+      }
 
       case 'ENTITY_REMOVED':
         removeEntity(entities, event.entityId);
@@ -759,6 +865,7 @@ const applyEvents = (
         }
 
         if (unit && combat) {
+          delete unit.boardingTargetId;
           combat.hold(unit);
           unit.commandsQueue = [];
           unit.activeCommand = null;
@@ -1083,8 +1190,8 @@ const advanceMovement = (
   }
 };
 
-const cloneFrameEntity = (entity: Entity): Entity =>
-  restoreEntityCharacteristics({
+const cloneFrameEntity = (entity: Entity): Entity => {
+  return restoreEntityCharacteristics({
     ...entity,
 
     ...(
@@ -1116,6 +1223,7 @@ const cloneFrameEntity = (entity: Entity): Entity =>
       ? { ...entity.activeCommand }
       : null,
   });
+};
 
 export const advanceFrame = (
   currentEntities: Entity[],
@@ -1140,10 +1248,15 @@ export const advanceFrame = (
 
   // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
-  combat?.tick(dt);
+  combat?.tick(dt, resources?.autoCombat ?? true);
   if (resources) {
     updateGathering(
-      entities, resources.sources, resources.stocks, dt, findUnitPath, resources.factionIds,
+      entities,
+      resources.sources,
+      resources.stocks,
+      dt,
+      findUnitPath,
+      resources.factionIds,
     );
   }
   advanceMovement(entities, dt, combat);
