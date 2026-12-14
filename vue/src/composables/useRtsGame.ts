@@ -829,11 +829,15 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   // Multiple independent factions use pairwise diplomacy to decide whether
   // any rivals of the player still remain on the map.
   const evaluateOutcome = () => {
-    const active = entities.value.filter((entity) => entity.hp > 0);
+    const active = entities.value.filter(
+      (entity) => entity.hp > 0,
+    );
+
     const currentDiplomacy = diplomacy();
     const playerEntities = active.filter(isPlayerEntity);
+    const playerEntity = playerEntities[0];
 
-    if (playerEntities.length === 0) {
+    if (!playerEntity) {
       gameStatus.value = 'lost';
       gameMessage.value = active.length === 0
         ? 'Поражение. Ваши бойцы и постройки уничтожены, ничего вашего не осталось.'
@@ -841,21 +845,29 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       return;
     }
 
-    const playerEntity = playerEntities[0]!;
     const hasLivingRivals = active.some(
-      (entity) => isEnemy(playerEntity, entity, currentDiplomacy),
+      (entity) => isEnemy(
+        playerEntity,
+        entity,
+        currentDiplomacy,
+      ),
     );
 
     if (!hasLivingRivals) {
       gameStatus.value = 'won';
-      gameMessage.value = 'Победа! Отряды и постройки противников уничтожены.';
+      gameMessage.value =
+        'Победа! На поле не осталось действующих противников.';
+
       return;
     }
 
-    // Walls do not fight: the war survives only by a worker who can earn a fighter
-    // or a building whose treasury can pay one.
-    const warCanGoOn = (entity: Entity): boolean => entity.kind === 'unit' ||
-      (entity.kind === 'building' && buildingCanFieldFighter(entity));
+    // Workers and affordable recruitment keep the war alive.
+    const warCanGoOn = (entity: Entity): boolean =>
+      entity.kind === 'unit' ||
+      (
+        entity.kind === 'building' &&
+        buildingCanFieldFighter(entity)
+      );
 
     if (!active.some(warCanGoOn)) {
       gameStatus.value = 'draw';
@@ -1207,6 +1219,53 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     store.commit('game/UPDATE_FACTION', { id, changes });
   };
 
+  const canUseDiplomacy = computed(() =>
+    !isEditing.value && gameStatus.value === 'running',
+  );
+
+  const diplomacyMessage = computed(() =>
+    gameState.value.diplomacyMessage,
+  );
+
+  const proposeAlliance = (recipientId: FactionId): boolean => {
+    if (!canUseDiplomacy.value) return false;
+
+    const proposerId = playerFactionId.value;
+
+    if (getRelation(proposerId, recipientId) !== 'rival') {
+      return false;
+    }
+
+    enqueue({
+      type: 'ALLIANCE_REQUESTED',
+      proposerId,
+      recipientId,
+    });
+
+    return true;
+  };
+
+  const declareRivalry = (recipientId: FactionId): boolean => {
+    if (!canUseDiplomacy.value) return false;
+
+    const proposerId = playerFactionId.value;
+
+    if (
+      proposerId === recipientId ||
+      getRelation(proposerId, recipientId) !== 'allied'
+    ) {
+      return false;
+    }
+
+    enqueue({
+      type: 'RIVALRY_DECLARED',
+      proposerId,
+      recipientId,
+    });
+
+    return true;
+  };
+
   const removeFaction = (id: FactionId) => {
     if (isEditing.value || gameStatus.value !== 'ready') return;
     if (id === playerFactionId.value) return;
@@ -1341,6 +1400,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     factions, factionRelations, playerFactionId, factionParticipantCount,
     factionUnitCounts, gameStatus, canSpawnFactionUnits, canConfigureRelations,
     getRelation, evaluateOutcome, recruitAiUnits,
+    canUseDiplomacy, diplomacyMessage,
+    proposeAlliance, declareRivalry,
     scenarioTime, gameMessage, factionPlacementMessage,
     isGameOver,
     addFaction, removeFaction, updateFaction, spawnFactionUnit, startScenario,

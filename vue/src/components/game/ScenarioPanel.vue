@@ -1,3 +1,4 @@
+
 <template>
   <aside
     class="factions-overlay"
@@ -17,80 +18,122 @@
     </button>
 
     <section v-if="isOpen" class="factions-drawer">
-      <div
-        v-for="faction in game.factions.value"
-        :key="faction.id"
-        class="faction-card"
-      >
-        <div class="faction-header">
-          <div class="faction-title">
-            <span class="faction-dot" :style="{ background: faction.color }"></span>
-            <strong>{{ faction.name }}</strong>
-            <span
-              class="faction-role"
-              :class="roleClass(faction.id, faction.isEnemy)"
-            >
-              {{ roleLabel(faction.id, faction.isEnemy) }}
+      <div class="factions-list">
+        <div
+          v-for="faction in game.factions.value"
+          :key="faction.id"
+          class="faction-card"
+        >
+          <div class="faction-header">
+            <div class="faction-title">
+              <span
+                class="faction-dot"
+                :style="{ background: faction.color }"
+              ></span>
+
+              <strong>{{ faction.name }}</strong>
+
+              <span
+                class="faction-role"
+                :class="roleClass(faction.id)"
+              >
+                {{ roleLabel(faction.id) }}
+              </span>
+            </div>
+
+            <span class="faction-units">
+              Юнитов: {{ game.factionUnitCounts.value[faction.id] ?? 0 }}
             </span>
           </div>
-          <span class="faction-units">
-            Юнитов: {{ game.factionUnitCounts.value[faction.id] ?? 0 }}
-          </span>
-        </div>
 
-        <div class="faction-resources">
-          <span
-            v-for="resource in resourceTypes"
-            :key="resource"
-            :title="RESOURCE_NAMES[resource]"
-          >
-            {{ resourceIcons[resource] }}
-            {{ game.nationResourceStocks.value[faction.id]?.[resource] ?? 0 }}
-          </span>
-        </div>
+          <div class="faction-resources">
+            <span
+              v-for="resource in resourceTypes"
+              :key="resource"
+              :title="RESOURCE_NAMES[resource]"
+            >
+              {{ resourceIcons[resource] }}
+              {{ game.nationResourceStocks.value[faction.id]?.[resource] ?? 0 }}
+            </span>
+          </div>
 
-        <div class="faction-actions">
-          <button
-            class="faction-btn"
-            type="button"
-            :disabled="!game.canSpawnFactionUnits.value"
-            :title="spawnFactionTitle"
-            @click="game.spawnFactionUnit(faction.id)"
+          <div
+            v-if="game.gameStatus.value === 'ready'"
+            class="faction-actions"
           >
-            + Юнит
-          </button>
+            <button
+              class="faction-btn"
+              type="button"
+              :disabled="!game.canSpawnFactionUnits.value"
+              :title="spawnFactionTitle"
+              @click="game.spawnFactionUnit(faction.id)"
+            >
+              + Юнит
+            </button>
 
-          <button
-            class="faction-btn"
-            type="button"
-            :disabled="
-              faction.id === game.playerFactionId.value ||
-              !game.canConfigureRelations.value
-            "
-            :title="relationToggleTitle"
-            @click="toggleFactionRole(faction.id, faction.isEnemy)"
-          >
-            {{ faction.isEnemy ? 'Союз' : 'Война' }}
-          </button>
+            <button
+              v-if="faction.id !== game.playerFactionId.value"
+              class="faction-btn"
+              type="button"
+              :disabled="!game.canConfigureRelations.value"
+              title="Настроить исходные отношения"
+              @click="toggleFactionRole(faction.id)"
+            >
+              {{ isRival(faction.id) ? 'Союз' : 'Вражда' }}
+            </button>
 
-          <button
-            v-if="faction.id !== game.playerFactionId.value"
-            class="faction-remove"
-            type="button"
-            aria-label="Удалить фракцию"
-            title="Удалить фракцию"
-            :disabled="game.gameStatus.value !== 'ready'"
-            @click="game.removeFaction(faction.id)"
+            <button
+              v-if="faction.id !== game.playerFactionId.value"
+              class="faction-remove"
+              type="button"
+              aria-label="Удалить фракцию"
+              title="Удалить фракцию"
+              @click="game.removeFaction(faction.id)"
+            >
+              ×
+            </button>
+          </div>
+
+          <div
+            v-else-if="faction.id !== game.playerFactionId.value"
+            class="faction-actions"
           >
-            ×
-          </button>
+            <button
+              v-if="isRival(faction.id)"
+              class="faction-btn diplomacy-btn alliance-btn"
+              type="button"
+              :disabled="!game.canUseDiplomacy.value"
+              @click="game.proposeAlliance(faction.id)"
+            >
+              Предложить союз
+            </button>
+
+            <button
+              v-else-if="isAllied(faction.id)"
+              class="faction-btn diplomacy-btn rivalry-btn"
+              type="button"
+              :disabled="!game.canUseDiplomacy.value"
+              @click="game.declareRivalry(faction.id)"
+            >
+              Объявить вражду
+            </button>
+          </div>
         </div>
       </div>
 
+      <div
+        v-if="game.diplomacyMessage.value"
+        class="diplomacy-message"
+        role="status"
+      >
+        <strong>Дипломатия</strong>
+        <span>{{ game.diplomacyMessage.value }}</span>
+      </div>
+
       <button
+        v-if="game.gameStatus.value === 'ready'"
         class="add-faction"
         type="button"
-        :disabled="game.gameStatus.value !== 'ready'"
         @click="game.addFaction"
       >
         + Добавить фракцию
@@ -121,7 +164,12 @@ const props = defineProps<{ game: RtsGame }>();
 
 const isOpen = ref(false);
 
-const resourceTypes: readonly ResourceType[] = ['wood', 'stone', 'ore', 'gold'];
+const resourceTypes: readonly ResourceType[] = [
+  'wood',
+  'stone',
+  'ore',
+  'gold',
+];
 
 const resourceIcons: Record<ResourceType, string> = {
   wood: '🌲',
@@ -133,32 +181,54 @@ const resourceIcons: Record<ResourceType, string> = {
 const spawnFactionTitle = computed(() =>
   props.game.canSpawnFactionUnits.value
     ? 'Добавить юнита на карту до запуска сценария'
-    : 'Во время игры создание персонажей доступно только из выбранного здания',
-);
-
-const relationToggleTitle = computed(() =>
-  props.game.canConfigureRelations.value
-    ? 'Настроить исходные отношения до запуска сценария'
-    : 'Во время игры изменение отношений недоступно',
+    : 'Создание персонажей недоступно',
 );
 
 const statusBanner = computed(() =>
   props.game.factionPlacementMessage.value ||
-  (props.game.gameStatus.value !== 'running' ? props.game.gameMessage.value : ''),
+  (props.game.gameStatus.value !== 'running'
+    ? props.game.gameMessage.value
+    : ''),
 );
 
-const roleLabel = (factionId: FactionId, isEnemy: boolean): string => {
-  if (factionId === props.game.playerFactionId.value) return 'Вы';
-  return isEnemy ? 'Враг' : 'Союзник';
+const relationToPlayer = (factionId: FactionId) =>
+  props.game.getRelation(
+    props.game.playerFactionId.value,
+    factionId,
+  );
+
+const isRival = (factionId: FactionId): boolean =>
+  relationToPlayer(factionId) === 'rival';
+
+const isAllied = (factionId: FactionId): boolean =>
+  relationToPlayer(factionId) === 'allied';
+
+const roleLabel = (factionId: FactionId): string => {
+  if (factionId === props.game.playerFactionId.value) {
+    return 'Вы';
+  }
+
+  if (isRival(factionId)) return 'Враг';
+  if (isAllied(factionId)) return 'Союзник';
+
+  return 'Неизвестно';
 };
 
-const roleClass = (factionId: FactionId, isEnemy: boolean): string => {
-  if (factionId === props.game.playerFactionId.value) return 'role-player';
-  return isEnemy ? 'role-enemy' : 'role-ally';
+const roleClass = (factionId: FactionId): string => {
+  if (factionId === props.game.playerFactionId.value) {
+    return 'role-player';
+  }
+
+  if (isRival(factionId)) return 'role-enemy';
+  if (isAllied(factionId)) return 'role-ally';
+
+  return '';
 };
 
-const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
-  props.game.updateFaction(factionId, { isEnemy: !isEnemy });
+const toggleFactionRole = (factionId: FactionId) => {
+  props.game.updateFaction(factionId, {
+    isEnemy: !isRival(factionId),
+  });
 };
 </script>
 
@@ -166,15 +236,19 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
 .factions-overlay {
   position: absolute;
   top: 12px;
+  bottom: 12px;
   left: 12px;
   z-index: 25;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+  pointer-events: none;
 }
 
 .factions-toggle {
+  flex-shrink: 0;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -203,8 +277,10 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
 
 .factions-drawer {
   width: 310px;
-  max-height: calc(100vh - 230px);
-  overflow-y: auto;
+  min-height: 0;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -214,11 +290,22 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
   background: rgba(23, 35, 52, 0.96);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
   font-size: 12px;
+  pointer-events: auto;
+}
+
+.factions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .faction-card {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 6px;
   padding: 8px;
   border: 1px solid #334155;
@@ -237,10 +324,13 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .faction-dot {
   display: inline-block;
+  flex-shrink: 0;
   width: 9px;
   height: 9px;
   border-radius: 50%;
@@ -268,12 +358,14 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
 }
 
 .faction-units {
+  flex-shrink: 0;
   color: #cbd5e1;
   font-size: 11px;
 }
 
 .faction-resources {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   color: #cbd5e1;
   font-size: 11px;
@@ -302,7 +394,9 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
   background: #3f5069;
 }
 
-.faction-btn:disabled {
+.faction-btn:disabled,
+.faction-remove:disabled,
+.add-faction:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -313,13 +407,60 @@ const toggleFactionRole = (factionId: FactionId, isEnemy: boolean) => {
   font-weight: 700;
 }
 
+.diplomacy-btn {
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.alliance-btn {
+  border-color: #166534;
+  background: rgba(22, 101, 52, 0.25);
+  color: #86efac;
+}
+
+.alliance-btn:hover:not(:disabled) {
+  border-color: #4ade80;
+  background: rgba(22, 101, 52, 0.45);
+}
+
+.rivalry-btn {
+  border-color: #991b1b;
+  background: rgba(153, 27, 27, 0.25);
+  color: #fca5a5;
+}
+
+.rivalry-btn:hover:not(:disabled) {
+  border-color: #f87171;
+  background: rgba(153, 27, 27, 0.45);
+}
+
+.diplomacy-message {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.diplomacy-message strong {
+  color: #93c5fd;
+}
+
 .add-faction {
+  flex-shrink: 0;
+  width: 100%;
   border-color: #2563eb;
   background: #1d4ed8;
   font-weight: 600;
 }
 
-.add-faction:hover {
+.add-faction:hover:not(:disabled) {
   background: #1e40af;
 }
 
