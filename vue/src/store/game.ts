@@ -1,5 +1,6 @@
 import { STARTING_RESOURCES } from '../game/resources/costs';
 import type { Module } from 'vuex';
+import { toRaw } from 'vue';
 import type { SavedScenario } from '../game/scenarios/savedScenario';
 
 import type { WeaponType } from '../game/combat/weapons';
@@ -33,6 +34,12 @@ import {
 } from '../game/map/terrain';
 
 import type { MapModel } from '../game/map/mapModel';
+import {
+  createFactionMapMemory,
+  updateFactionMapMemory,
+  type FactionMapMemory,
+} from '../game/map/factionVisibility';
+import { createMapMemory } from '../game/map/mapMemory';
 import { createInitialFactions, factionTeamId } from '../game/nations/factions';
 import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
 import {
@@ -162,6 +169,7 @@ export interface GameState {
   combatVisuals: CombatVisual[];
   map: MapModel;
   mapTiles: MapTile[];
+  factionMapMemory: FactionMapMemory;
   entities: Entity[];
   resourceSources: ResourceSource[];
   nationResourceStocks: NationResourceStocks;
@@ -201,6 +209,26 @@ const targetsOwnedEntity = (event: GameEvent, ownedIds: ReadonlySet<string>): bo
   ('boatId' in event && ownedIds.has(event.boatId)) ||
   ('targetId' in event && ownedIds.has(event.targetId));
 
+const refreshMapMemory = (state: GameState): void => {
+  const previous = toRaw(state.factionMapMemory);
+
+  const updated = updateFactionMapMemory(
+    toRaw(state.map),
+    state.factions,
+    state.entities,
+    previous,
+    state.factionRelations,
+  );
+
+  if (updated !== previous) {
+    state.factionMapMemory = updated;
+  }
+};
+
+const resetMapMemory = (state: GameState): void => {
+  state.factionMapMemory = createFactionMapMemory(state.map, state.factions);
+};
+
 const clearScene = (state: GameState) => {
   runtimes.delete(state);
   state.effects = {};
@@ -210,6 +238,7 @@ const clearScene = (state: GameState) => {
   state.economyMessage = '';
   state.nationResourceStocks = {};
   state.events = [];
+  resetMapMemory(state);
 };
 
 const runtimeFor = (
@@ -245,13 +274,15 @@ const game: Module<GameState, Record<string, unknown>> = {
 
   state: (): GameState => {
     const map = createDefaultMap();
+    const nations = createNationState();
 
     return {
-      ...createNationState(),
+      ...nations,
       effects: {},
       combatVisuals: [],
       map,
       mapTiles: map.tiles,
+      factionMapMemory: createFactionMapMemory(map, nations.factions),
       entities: [],
       resourceSources: [],
       economyMessage: '',
@@ -266,6 +297,10 @@ const game: Module<GameState, Record<string, unknown>> = {
     mapBounds: (state) => state.map.bounds,
 
     mapTiles: (state) => state.map.tiles,
+
+    factionMapMemory: (state) => state.factionMapMemory,
+
+    playerMapMemory: (state) => state.factionMapMemory[state.playerFactionId],
 
     entities: (state) => state.entities,
 
@@ -297,6 +332,7 @@ const game: Module<GameState, Record<string, unknown>> = {
 
       state.map = map;
       state.mapTiles = state.map.tiles;
+      resetMapMemory(state);
 
       setActiveMap(state.map);
     },
@@ -325,6 +361,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       const restored = restoreEntityCharacteristics(entity);
       if (index < 0) state.entities.push(restored);
       else state.entities.splice(index, 1, restored);
+      refreshMapMemory(state);
     },
 
     EDITOR_RESOURCE(state, source: ResourceSource) {
@@ -345,6 +382,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (state.events.length) return;
       state.entities = state.entities.filter(item => item.id !== id);
       state.resourceSources = state.resourceSources.filter(item => item.id !== id);
+      refreshMapMemory(state);
     },
 
     EDITOR_STOCK(state, payload: { id: FactionId; type: ResourceType; amount: number }) {
@@ -362,6 +400,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.factions.push(faction);
       initializeFactionRelations(state.factionRelations, state.factions, faction.id);
       state.nationResourceStocks[faction.id] = { ...STARTING_RESOURCES };
+      state.factionMapMemory[faction.id] = createMapMemory(state.map);
       for (const entity of base) {
         enqueueEvent(state, { type: 'ENTITY_ADDED', entity, placement: 'factionBase' });
       }
@@ -380,6 +419,8 @@ const game: Module<GameState, Record<string, unknown>> = {
         relation,
       );
       if (!updated) return;
+
+      refreshMapMemory(state);
 
       if (first === state.playerFactionId || second === state.playerFactionId) {
         const otherId = first === state.playerFactionId ? second : first;
@@ -417,6 +458,7 @@ const game: Module<GameState, Record<string, unknown>> = {
         id,
         changes.isEnemy ? 'rival' : 'allied',
       );
+      refreshMapMemory(state);
       const teamId = factionTeamId(faction);
       for (const entity of state.entities) {
         if (entity.factionId === id) entity.groupId = teamId;
@@ -435,6 +477,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.factions.splice(index, 1);
       removeFactionRelations(state.factionRelations, id);
       delete state.nationResourceStocks[id];
+      delete state.factionMapMemory[id];
       const ownedEntities = state.entities.filter(
         (entity) => entity.factionId === id,
       );
@@ -457,6 +500,7 @@ const game: Module<GameState, Record<string, unknown>> = {
           factionRemoval: true,
         });
       }
+      refreshMapMemory(state);
     },
 
     SET_SELECTION(state, selectedIds: string[]) {
@@ -513,6 +557,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       );
 
       state.events = [];
+      refreshMapMemory(state);
     },
 
     CLEAR_ENTITIES: clearScene,
@@ -520,6 +565,7 @@ const game: Module<GameState, Record<string, unknown>> = {
     RESET_GAME(state) {
       clearScene(state);
       Object.assign(state, createNationState());
+      resetMapMemory(state);
     },
 
     CREATE_CUSTOM_SCENE(state, map: MapModel) {
@@ -529,6 +575,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.map = map;
       state.mapTiles = state.map.tiles;
       state.nextEventId = 1;
+      resetMapMemory(state);
 
       setActiveMap(state.map);
     },
@@ -555,6 +602,20 @@ const game: Module<GameState, Record<string, unknown>> = {
       updateEntityIdCounter(state.entities);
 
       state.nextEventId = 1;
+      resetMapMemory(state);
+
+      for (const faction of state.factions) {
+        const memory = scenario.factionMapMemory?.[faction.id];
+
+        if (memory) {
+          state.factionMapMemory[faction.id] = {
+            tiles: Uint8Array.from(memory.tiles),
+            buildings: { ...memory.buildings },
+          };
+        }
+      }
+
+      refreshMapMemory(state);
 
       setActiveMap(state.map);
     },

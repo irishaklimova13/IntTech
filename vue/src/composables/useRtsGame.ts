@@ -4,6 +4,7 @@ import {
   missingCost,
 } from '../game/resources/costs';
 import { computed, ref } from 'vue';
+import { getTileVisibility, isEntityVisible, TileVisibility } from '../game/map/visibility';
 import { useStore, type Store } from 'vuex';
 import { isoToWorld, worldToIso, type Vec2 } from '../game/map/iso';
 import {
@@ -88,6 +89,31 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     getFactionRelation(factionRelations.value, factions.value, first, second);
   const gameStatus = ref<GameStatus>('ready');
   const isEditing = ref(false);
+  const map = computed(() => gameState.value.map);
+  const playerMapMemory = computed(() =>
+    gameState.value.factionMapMemory[playerFactionId.value]);
+  const fogEnabled = computed(() => !isEditing.value && gameStatus.value !== 'ready');
+  const tileVisibility = (x: number, y: number): TileVisibility => {
+    if (!fogEnabled.value) return TileVisibility.Visible;
+    const memory = playerMapMemory.value;
+    return memory ? getTileVisibility(map.value, memory.tiles, x, y) : TileVisibility.Unknown;
+  };
+  const visibleEntities = computed(() => entities.value.filter(entity => {
+    if (entity.kind === 'unit' && entity.transportId) return false;
+    if (!fogEnabled.value) return true;
+    const memory = playerMapMemory.value;
+    return !!memory && isEntityVisible(map.value, memory.tiles, entity);
+  }));
+  const rememberedBuildings = computed(() => {
+    const memory = playerMapMemory.value;
+    if (!fogEnabled.value || !memory) return [];
+
+    const visibleIds = new Set(visibleEntities.value.map(entity => entity.id));
+
+    return Object.values(memory.buildings).filter(
+      building => !visibleIds.has(building.id),
+    );
+  });
   const terrainBrush = ref<TerrainType>('land');
   type EditorTool = 'terrain' | 'unit' | 'building' | 'resource' | 'remove' | 'move' | 'edit';
   const editorTool = ref<EditorTool>('terrain');
@@ -532,8 +558,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const getEntityAt = (sx: number, sy: number): Entity | null => {
-    const frontToBack = entities.value.filter(e => e.kind !== 'unit' ||
-      !e.transportId).sort((a, b) => {
+    const frontToBack = [...visibleEntities.value].sort((a, b) => {
       const depth = (e: Entity) => e.x + e.y + (e.kind === 'building'
         ? e.sizeTiles - 1 : 0);
       return depth(b) - depth(a);
@@ -547,7 +572,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const getResourceAt = (sx: number, sy: number): ResourceSource | null => {
     const target = screenToWorld(sx, sy);
     return resourceSources.value.find(source =>
-      source.amount > 0 && Math.hypot(source.x - target.x, source.y - target.y) <= 0.65) ?? null;
+      source.amount > 0 && tileVisibility(source.x, source.y) === TileVisibility.Visible &&
+      Math.hypot(source.x - target.x, source.y - target.y) <= 0.65) ?? null;
   };
 
   const selectionIds = (additive: boolean) =>
@@ -572,7 +598,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const maxX = Math.max(sx1, sx2);
     const minY = Math.min(sy1, sy2);
     const maxY = Math.max(sy1, sy2);
-    for (const entity of entities.value) {
+    for (const entity of visibleEntities.value) {
       if (entity.kind !== 'unit' || entity.transportId) {
         continue;
       }
@@ -1333,6 +1359,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     editorUpdateHealth, editorUpdateOwner, editorUpdateResource,
     viewportW, viewportH,
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
+    map, playerMapMemory, fogEnabled, tileVisibility, visibleEntities,
+    rememberedBuildings,
     canControlSelectedBuilding, canSpawnCombatFromSelected,
     canSpawnWorkerFromSelected, selectedAllowedWeapons,
     resourceSources, nationResourceStocks, getResourceAt,
