@@ -50,11 +50,13 @@ import { updateUnitPose } from '../presentation/unitPresentation';
 import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
 import type { ResourceSource, NationResourceStocks } from '../resources/resources';
 import type { FactionId } from '../nations/types';
+import { applyDiplomacyEvent } from '../diplomacy/events';
 
 interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
   report?: (message: string) => void;
+  reportDiplomacy?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
   diplomacy?: CombatDiplomacy;
@@ -742,6 +744,7 @@ const handleMoveRequest = (
   );
 };
 
+
 const applyEvents = (
   entities: Entity[],
   events: GameEvent[],
@@ -750,6 +753,27 @@ const applyEvents = (
 ): void => {
   for (const event of events) {
     switch (event.type) {
+      case 'ALLIANCE_REQUESTED':
+      case 'RIVALRY_DECLARED': {
+        if (
+          !resources?.diplomacy ||
+          resources.playerFactionId === undefined
+        ) {
+          break;
+        }
+
+        const message = applyDiplomacyEvent(
+          event,
+          entities,
+          resources.diplomacy,
+          resources.playerFactionId,
+        );
+
+        resources.reportDiplomacy?.(message);
+        combat?.setDiplomacy(resources.diplomacy);
+
+        break;
+      }
       case 'RESOURCE_ADDED': {
         if (resources && !resources.sources.some(
           (source) => source.id === event.resource.id,

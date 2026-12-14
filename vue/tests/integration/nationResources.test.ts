@@ -177,7 +177,7 @@ test('removing a faction clears its stock and pending recruitment and gathering'
     entityId: delivered.worker.id,
     resourceId: pending.source.id,
   });
-  game.gameStatus.value = 'paused';
+  game.gameStatus.value = 'ready';
   game.removeFaction(id);
   assert.equal(state().nationResourceStocks[id], undefined);
   assert.ok(state().events.every((event) =>

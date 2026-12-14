@@ -148,9 +148,19 @@ export type GameEventPayload =
       type: 'RESOURCE_ADDED';
       resource: ResourceSource;
     }
-  | {
+    | {
       type: 'RESOURCE_REMOVED';
       resourceId: string;
+    }
+  | {
+      type: 'ALLIANCE_REQUESTED';
+      proposerId: FactionId;
+      recipientId: FactionId;
+    }
+  | {
+      type: 'RIVALRY_DECLARED';
+      proposerId: FactionId;
+      recipientId: FactionId;
     };
 
 export type GameEvent = GameEventPayload & { id: number };
@@ -174,6 +184,7 @@ export interface GameState {
   resourceSources: ResourceSource[];
   nationResourceStocks: NationResourceStocks;
   economyMessage: string;
+  diplomacyMessage: string;
   events: GameEvent[];
   nextEventId: number;
 }
@@ -236,6 +247,7 @@ const clearScene = (state: GameState) => {
   state.entities = [];
   state.resourceSources = [];
   state.economyMessage = '';
+  state.diplomacyMessage = '';
   state.nationResourceStocks = {};
   state.events = [];
   resetMapMemory(state);
@@ -286,6 +298,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       entities: [],
       resourceSources: [],
       economyMessage: '',
+      diplomacyMessage: '',
       events: [],
       nextEventId: 1,
     };
@@ -545,6 +558,9 @@ const game: Module<GameState, Record<string, unknown>> = {
           stocks: state.nationResourceStocks,
           report: (message: string) => {
             state.economyMessage = message;
+          },
+          reportDiplomacy: (message: string) => {
+            state.diplomacyMessage = message;
           },
           factionIds: new Set(state.factions.map(({ id }) => id)),
           playerFactionId: state.playerFactionId,

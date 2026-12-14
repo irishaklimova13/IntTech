@@ -221,9 +221,31 @@ test('starting the configured scenario keeps placed and pending faction bases', 
 
 test('restarting after the outcome preserves a pending base without duplicate troops', () => {
   const { game, state, step, addFaction } = createTestGame();
-  game.gameStatus.value = 'won';
   const id = addFaction();
+  game.gameStatus.value = 'won';
   game.startScenario();
   step();
   expectCompleteBase(state, id);
+});
+
+test('faction composition is locked after scenario start', () => {
+  const { game, state, addFaction } = createTestGame();
+  const id = addFaction();
+  const count = state.factions.length;
+  const nextId = state.nextFactionId;
+  const events = state.events.length;
+  const stocks = JSON.stringify(state.nationResourceStocks);
+
+  for (const status of ['running', 'paused', 'won', 'lost'] as const) {
+    game.gameStatus.value = status;
+
+    assert.equal(game.addFaction(), undefined);
+    game.removeFaction(id);
+
+    assert.equal(state.factions.length, count);
+    assert.ok(state.factions.some((faction) => faction.id === id));
+    assert.equal(state.nextFactionId, nextId);
+    assert.equal(state.events.length, events);
+    assert.equal(JSON.stringify(state.nationResourceStocks), stocks);
+  }
 });
