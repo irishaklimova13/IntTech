@@ -48,6 +48,7 @@ import {
 } from '../game/map/terrain';
 import { createMap, isValidSectionCount } from '../game/map/mapModel';
 import type { GameState, GameEventPayload } from '../store/game';
+import type { MarketExchange } from '../game/resources/market';
 import {
   buildingOccupiesTile,
   getBuildingType,
@@ -1133,6 +1134,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     initialized = false;
   };
 
+  const exchangeAtMarket = (exchange: MarketExchange): string => {
+    const payload = { exchange, canCommand: canCommand.value, result: '' };
+    store.commit('game/EXCHANGE_RESOURCES', payload);
+    return payload.result;
+  };
+
   const spawnCharacter = (role: 'combat' | 'worker'): boolean => {
     if (ordersBlocked()) {
       spawnMessage.value = 'Пауза: набор недоступен.';
@@ -1412,6 +1419,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     screenToIso, isoToScreen, worldToScreen, screenToWorld,
     selectAt, selectInBox, commandMoveTo,
     zoomAt, resetCamera, spawnUnit, spawnWorker, canPlaceBuilding, placeBuilding,
+    exchangeAtMarket,
     beginPan, movePan, endPan,
     init, destroy,
   };

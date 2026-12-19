@@ -1,4 +1,5 @@
 import { STARTING_RESOURCES } from '../game/resources/costs';
+import { exchangeResources, type MarketExchange } from '../game/resources/market';
 import type { Module } from 'vuex';
 import { toRaw } from 'vue';
 import type { SavedScenario } from '../game/scenarios/savedScenario';
@@ -182,6 +183,7 @@ export interface GameState {
   diplomacyMessage: string;
   events: GameEvent[];
   nextEventId: number;
+  completedMarketExchanges: string[];
 }
 
 interface GameRuntime {
@@ -262,6 +264,7 @@ const clearScene = (state: GameState) => {
   state.diplomacyMessage = '';
   state.nationResourceStocks = {};
   state.events = [];
+  state.completedMarketExchanges = [];
   resetMapMemory(state);
 };
 
@@ -313,6 +316,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       diplomacyMessage: '',
       events: [],
       nextEventId: 1,
+      completedMarketExchanges: [],
     };
   },
 
@@ -354,6 +358,19 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
   },
   mutations: {
+    EXCHANGE_RESOURCES(
+      state,
+      payload: { exchange: MarketExchange; canCommand: boolean; result: string },
+    ) {
+      payload.result = exchangeResources(
+        payload.exchange,
+        state.entities,
+        state.nationResourceStocks,
+        state.playerFactionId,
+        payload.canCommand,
+        state.completedMarketExchanges,
+      );
+    },
     // Keep the placements and removals corresponding to registry changes.
     DISCARD_EVENTS(state) {
       state.events = state.events.filter((event) => {
