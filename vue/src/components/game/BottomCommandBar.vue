@@ -20,6 +20,12 @@
         <template v-if="game.selectedBuilding.value">
           <template v-if="game.canControlSelectedBuilding.value">
             <div
+              v-if="game.selectedBuilding.value.typeId === 'market'"
+              class="context-note"
+            >
+              Рынок: обмен ресурсов будет доступен после настройки торговли.
+            </div>
+            <div
               v-if="game.canSpawnCombatFromSelected.value"
               class="recruit-group"
             >
@@ -67,7 +73,9 @@
           </template>
 
           <span v-else class="context-note">
-            Чужое здание — найм недоступен
+            {{ game.selectedBuilding.value.typeId === 'market'
+              ? 'Чужой рынок — торговля недоступна'
+              : 'Чужое здание — найм недоступен' }}
           </span>
         </template>
 

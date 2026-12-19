@@ -36,10 +36,12 @@ export const isWaterProducer = (building: Building): boolean =>
   building.spawnType === 'water';
 
 export const canSpawnCombatFromBuilding = (building: Building): boolean =>
-  building.typeId !== 'warehouse';
+  building.typeId !== 'warehouse' && building.typeId !== 'market';
 
 export const canSpawnWorkerFromBuilding = (building: Building): boolean =>
-  !isWaterProducer(building) && building.typeId !== 'fortress';
+  !isWaterProducer(building) &&
+  building.typeId !== 'fortress' &&
+  building.typeId !== 'market';
 
 export const allowedWeaponsForBuilding = (
   building: Building,
