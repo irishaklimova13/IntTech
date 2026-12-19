@@ -204,7 +204,8 @@ const attackDamageAccessor = {
   },
 };
 
-const defineEntityAliases = <T extends Entity>(entity: T): T => {
+// Object spread copies accessor values, so frame copies must restore the aliases.
+export const restoreEntityCharacteristics = <T extends Entity>(entity: T): T => {
   if (!Number.isFinite(entity.maxHp) && Number.isFinite(entity.maxHealth)) {
     entity.maxHp = Math.max(0, entity.maxHealth);
   }
@@ -226,9 +227,6 @@ const defineEntityAliases = <T extends Entity>(entity: T): T => {
 
   return entity;
 };
-
-// Object spread copies accessor values, so frame copies must restore the aliases.
-export const restoreEntityCharacteristics = defineEntityAliases;
 
 const resolveHealth = (
   health: number | undefined,
@@ -268,7 +266,7 @@ export const createUnit = (
 
   const strength = nonNegative(resolvedCharacteristics.strength, 10);
 
-  return defineEntityAliases({
+  return restoreEntityCharacteristics({
     weapon,
     stance: 'defensive',
     id: `unit_${nextId++}`,
@@ -355,7 +353,7 @@ export const createBuilding = (
     500,
   );
 
-  return defineEntityAliases({
+  return restoreEntityCharacteristics({
     id: `building_${nextId++}`,
     kind: 'building',
     typeId: options.id ?? 'house',
