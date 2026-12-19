@@ -8,6 +8,7 @@ import { createResourceStock } from './src/game/resources/resources';
 import {
   exchangeResources,
   marketExchangeResult,
+  validateMarketExchange,
   type MarketExchange,
 } from './src/game/resources/market';
 
@@ -77,4 +78,16 @@ test('обмен запрещён на чужом рынке и когда де�
   assert.notEqual(exchangeResources(exchange, [market], stocks, 2, true, []), '');
   assert.notEqual(exchangeResources(exchange, [market], stocks, 1, false, []), '');
   assert.deepEqual(stocks[1], { wood: 200, stone: 10, ore: 0, gold: 0 });
+});
+
+test('проверка обмена для интерфейса не изменяет ресурсы', () => {
+  const stocks = { 1: { wood: 200, stone: 10, ore: 0, gold: 0 } };
+  const completed: string[] = [];
+  assert.equal(validateMarketExchange(exchange, [market], stocks, 1, true, completed), '');
+  assert.deepEqual(stocks[1], { wood: 200, stone: 10, ore: 0, gold: 0 });
+  assert.deepEqual(completed, []);
+  assert.notEqual(
+    validateMarketExchange({ ...exchange, amount: 201 }, [market], stocks, 1, true, completed),
+    '',
+  );
 });

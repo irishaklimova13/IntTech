@@ -16,7 +16,7 @@ export interface MarketExchange {
 export const marketExchangeResult = (amount: number): number =>
   Math.floor(amount * MARKET_RATE * (1 - MARKET_COMMISSION));
 
-export const exchangeResources = (
+export const validateMarketExchange = (
   exchange: MarketExchange,
   entities: Entity[],
   stocks: NationResourceStocks,
@@ -49,8 +49,26 @@ export const exchangeResources = (
     stock[exchange.from] < exchange.amount) return 'Недостаточно ресурсов.';
   if (!Number.isSafeInteger(stock[exchange.to] + received)) return 'Превышен лимит ресурсов.';
 
+  return '';
+};
+
+export const exchangeResources = (
+  exchange: MarketExchange,
+  entities: Entity[],
+  stocks: NationResourceStocks,
+  playerId: FactionId,
+  canCommand: boolean,
+  completed: string[],
+): string => {
+  const error = validateMarketExchange(
+    exchange, entities, stocks, playerId, canCommand, completed,
+  );
+  if (error) return error;
+
+  const stock = stocks[playerId];
+  if (!stock) return 'Недостаточно ресурсов.';
   stock[exchange.from] -= exchange.amount;
-  stock[exchange.to] += received;
+  stock[exchange.to] += marketExchangeResult(exchange.amount);
   completed.push(exchange.id);
   return '';
 };

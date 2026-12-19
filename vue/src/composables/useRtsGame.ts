@@ -48,7 +48,7 @@ import {
 } from '../game/map/terrain';
 import { createMap, isValidSectionCount } from '../game/map/mapModel';
 import type { GameState, GameEventPayload } from '../store/game';
-import type { MarketExchange } from '../game/resources/market';
+import { validateMarketExchange, type MarketExchange } from '../game/resources/market';
 import {
   buildingOccupiesTile,
   getBuildingType,
@@ -1134,6 +1134,15 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     initialized = false;
   };
 
+  const marketExchangeError = (exchange: MarketExchange): string => validateMarketExchange(
+    exchange,
+    entities.value,
+    nationResourceStocks.value,
+    playerFactionId.value,
+    canCommand.value,
+    gameState.value.completedMarketExchanges,
+  );
+
   const exchangeAtMarket = (exchange: MarketExchange): string => {
     const payload = { exchange, canCommand: canCommand.value, result: '' };
     store.commit('game/EXCHANGE_RESOURCES', payload);
@@ -1419,7 +1428,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     screenToIso, isoToScreen, worldToScreen, screenToWorld,
     selectAt, selectInBox, commandMoveTo,
     zoomAt, resetCamera, spawnUnit, spawnWorker, canPlaceBuilding, placeBuilding,
-    exchangeAtMarket,
+    exchangeAtMarket, marketExchangeError,
     beginPan, movePan, endPan,
     init, destroy,
   };
