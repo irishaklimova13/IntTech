@@ -1,8 +1,7 @@
-
 import type { Entity } from '../entities/entities';
 import type { Faction, FactionId } from '../nations/types';
 import {
-  areFactionsAllied,
+  getFactionRelation,
   areFactionsRivals,
   type FactionRelations,
 } from './relations';
@@ -27,80 +26,35 @@ export const evaluateAlliance = (
   proposerId: FactionId,
   recipientId: FactionId,
 ): AllianceDecision => {
-  const proposer = factions.find(
-    (faction) => faction.id === proposerId,
+  const relation = getFactionRelation(
+    relations, factions, proposerId, recipientId,
   );
 
-  const recipient = factions.find(
-    (faction) => faction.id === recipientId,
-  );
-
-  if (!proposer || !recipient || proposerId === recipientId) {
-    return {
-      accepted: false,
-      reason: 'invalidFaction',
-    };
+  if (!relation || proposerId === recipientId) {
+    return { accepted: false, reason: 'invalidFaction' };
   }
 
-  if (
-    areFactionsAllied(
-      relations,
-      factions,
-      proposerId,
-      recipientId,
-    )
-  ) {
-    return {
-      accepted: false,
-      reason: 'alreadyAllied',
-    };
+  if (relation === 'allied') {
+    return { accepted: false, reason: 'alreadyAllied' };
   }
 
-  const proposerStrength = getFactionStrength(
-    entities,
-    proposerId,
+  const proposerStrength = getFactionStrength(entities, proposerId);
+  const recipientStrength = getFactionStrength(entities, recipientId);
+
+  const hasStrongerEnemy = factions.some(({ id }) =>
+    id !== proposerId &&
+    id !== recipientId &&
+    areFactionsRivals(relations, factions, recipientId, id) &&
+    getFactionStrength(entities, id) > recipientStrength,
   );
-
-  const recipientStrength = getFactionStrength(
-    entities,
-    recipientId,
-  );
-
-  const hasStrongerEnemy = factions.some((faction) => {
-    if (
-      faction.id === proposerId ||
-      faction.id === recipientId
-    ) {
-      return false;
-    }
-
-    const isRival = areFactionsRivals(
-      relations,
-      factions,
-      recipientId,
-      faction.id,
-    );
-
-    return isRival &&
-      getFactionStrength(entities, faction.id) > recipientStrength;
-  });
 
   if (hasStrongerEnemy) {
-    return {
-      accepted: true,
-      reason: 'strongerEnemy',
-    };
+    return { accepted: true, reason: 'strongerEnemy' };
   }
 
   if (recipientStrength > proposerStrength) {
-    return {
-      accepted: false,
-      reason: 'strongerRecipient',
-    };
+    return { accepted: false, reason: 'strongerRecipient' };
   }
 
-  return {
-    accepted: true,
-    reason: 'equalOrWeaker',
-  };
+  return { accepted: true, reason: 'equalOrWeaker' };
 };

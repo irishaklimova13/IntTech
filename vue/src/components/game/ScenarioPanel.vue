@@ -1,4 +1,3 @@
-
 <template>
   <aside
     class="factions-overlay"
@@ -35,9 +34,9 @@
 
               <span
                 class="faction-role"
-                :class="roleClass(faction.id)"
+                :class="factionRole(faction.id).className"
               >
-                {{ roleLabel(faction.id) }}
+                {{ factionRole(faction.id).label }}
               </span>
             </div>
 
@@ -99,23 +98,14 @@
             class="faction-actions"
           >
             <button
-              v-if="isRival(faction.id)"
-              class="faction-btn diplomacy-btn alliance-btn"
+              v-if="isRival(faction.id) || isAllied(faction.id)"
+              class="faction-btn diplomacy-btn"
+              :class="isRival(faction.id) ? 'alliance-btn' : 'rivalry-btn'"
               type="button"
               :disabled="!game.canUseDiplomacy.value"
-              @click="game.proposeAlliance(faction.id)"
+              @click="requestDiplomacy(faction.id)"
             >
-              Предложить союз
-            </button>
-
-            <button
-              v-else-if="isAllied(faction.id)"
-              class="faction-btn diplomacy-btn rivalry-btn"
-              type="button"
-              :disabled="!game.canUseDiplomacy.value"
-              @click="game.declareRivalry(faction.id)"
-            >
-              Объявить вражду
+              {{ isRival(faction.id) ? 'Предложить союз' : 'Объявить вражду' }}
             </button>
           </div>
         </div>
@@ -164,12 +154,7 @@ const props = defineProps<{ game: RtsGame }>();
 
 const isOpen = ref(false);
 
-const resourceTypes: readonly ResourceType[] = [
-  'wood',
-  'stone',
-  'ore',
-  'gold',
-];
+const resourceTypes = Object.keys(RESOURCE_NAMES) as ResourceType[];
 
 const resourceIcons: Record<ResourceType, string> = {
   wood: '🌲',
@@ -203,27 +188,23 @@ const isRival = (factionId: FactionId): boolean =>
 const isAllied = (factionId: FactionId): boolean =>
   relationToPlayer(factionId) === 'allied';
 
-const roleLabel = (factionId: FactionId): string => {
-  if (factionId === props.game.playerFactionId.value) {
-    return 'Вы';
-  }
-
-  if (isRival(factionId)) return 'Враг';
-  if (isAllied(factionId)) return 'Союзник';
-
-  return 'Неизвестно';
+const factionRoles = {
+  player: { label: 'Вы', className: 'role-player' },
+  rival: { label: 'Враг', className: 'role-enemy' },
+  allied: { label: 'Союзник', className: 'role-ally' },
+  unknown: { label: 'Неизвестно', className: '' },
 };
 
-const roleClass = (factionId: FactionId): string => {
-  if (factionId === props.game.playerFactionId.value) {
-    return 'role-player';
-  }
+const factionRole = (id: FactionId) => factionRoles[
+  id === props.game.playerFactionId.value
+    ? 'player'
+    : relationToPlayer(id) ?? 'unknown'
+];
 
-  if (isRival(factionId)) return 'role-enemy';
-  if (isAllied(factionId)) return 'role-ally';
-
-  return '';
-};
+const requestDiplomacy = (id: FactionId) =>
+  isRival(id)
+    ? props.game.proposeAlliance(id)
+    : props.game.declareRivalry(id);
 
 const toggleFactionRole = (factionId: FactionId) => {
   props.game.updateFaction(factionId, {
@@ -233,14 +214,35 @@ const toggleFactionRole = (factionId: FactionId) => {
 </script>
 
 <style scoped>
+.factions-overlay,
+.factions-drawer,
+.factions-list,
+.faction-card,
+.diplomacy-message {
+  display: flex;
+  flex-direction: column;
+}
+
+.faction-header,
+.faction-title,
+.faction-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.faction-units,
+.faction-resources {
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
 .factions-overlay {
   position: absolute;
   top: 12px;
   bottom: 12px;
   left: 12px;
   z-index: 25;
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: 8px;
   pointer-events: none;
@@ -281,8 +283,6 @@ const toggleFactionRole = (factionId: FactionId) => {
   flex: 0 1 auto;
   box-sizing: border-box;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
   gap: 8px;
   padding: 10px;
   border: 1px solid #475569;
@@ -294,8 +294,6 @@ const toggleFactionRole = (factionId: FactionId) => {
 }
 
 .factions-list {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
   min-height: 0;
   overflow-y: auto;
@@ -303,8 +301,6 @@ const toggleFactionRole = (factionId: FactionId) => {
 }
 
 .faction-card {
-  display: flex;
-  flex-direction: column;
   flex-shrink: 0;
   gap: 6px;
   padding: 8px;
@@ -314,16 +310,10 @@ const toggleFactionRole = (factionId: FactionId) => {
 }
 
 .faction-header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 6px;
 }
 
 .faction-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -359,22 +349,12 @@ const toggleFactionRole = (factionId: FactionId) => {
 
 .faction-units {
   flex-shrink: 0;
-  color: #cbd5e1;
-  font-size: 11px;
 }
 
 .faction-resources {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  color: #cbd5e1;
-  font-size: 11px;
-}
-
-.faction-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .faction-btn,
@@ -436,8 +416,6 @@ const toggleFactionRole = (factionId: FactionId) => {
 
 .diplomacy-message {
   flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
   gap: 4px;
   padding: 8px;
   border: 1px solid #475569;

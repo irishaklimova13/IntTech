@@ -15,11 +15,8 @@ import type { Faction } from './types';
 const getBaseAnchors = (): Point[] => {
   const { minX, maxX, minY, maxY } = getMapBounds();
 
-  const scaleX = (x: number): number =>
-    Math.round(minX + (x + 12) / 24 * (maxX - minX));
-
-  const scaleY = (y: number): number =>
-    Math.round(minY + (y + 12) / 24 * (maxY - minY));
+  const scale = (value: number, min: number, max: number): number =>
+    Math.round(min + (value + 12) / 24 * (max - min));
 
   const anchors: Point[] = [
     { x: 0, y: -9 },
@@ -33,8 +30,8 @@ const getBaseAnchors = (): Point[] => {
   ];
 
   return anchors.map(({ x, y }) => ({
-    x: scaleX(x),
-    y: scaleY(y),
+    x: scale(x, minX, maxX),
+    y: scale(y, minY, maxY),
   }));
 };
 
