@@ -19,6 +19,11 @@
       <div class="command-buttons">
         <template v-if="game.selectedBuilding.value">
           <template v-if="game.canControlSelectedBuilding.value">
+            <MarketPanel
+              v-if="game.selectedBuilding.value.typeId === 'market'"
+              :game="game"
+              :market-id="game.selectedBuilding.value.id"
+            />
             <div
               v-if="game.canSpawnCombatFromSelected.value"
               class="recruit-group"
@@ -67,7 +72,9 @@
           </template>
 
           <span v-else class="context-note">
-            Чужое здание — найм недоступен
+            {{ game.selectedBuilding.value.typeId === 'market'
+              ? 'Чужой рынок — торговля недоступна'
+              : 'Чужое здание — найм недоступен' }}
           </span>
         </template>
 
@@ -182,6 +189,7 @@ import { worldToIso } from '../../game/map/iso';
 import SelectedEntitiesPanel from '../entities/SelectedEntitiesPanel.vue';
 import BuildingPanel from './BuildingPanel.vue';
 import GameMiniMap from './GameMiniMap.vue';
+import MarketPanel from './MarketPanel.vue';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 

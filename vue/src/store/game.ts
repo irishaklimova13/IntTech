@@ -1,4 +1,5 @@
 import { STARTING_RESOURCES } from '../game/resources/costs';
+import type { MarketExchange } from '../game/resources/market';
 import type { Module } from 'vuex';
 import { toRaw } from 'vue';
 import type { SavedScenario } from '../game/scenarios/savedScenario';
@@ -149,6 +150,11 @@ export type GameEventPayload =
       resourceId: string;
     }
   | {
+      type: 'MARKET_EXCHANGE_REQUESTED';
+      exchange: MarketExchange;
+      factionId: FactionId;
+    }
+  | {
       type: 'RESOURCE_ADDED';
       resource: ResourceSource;
     }
@@ -182,6 +188,7 @@ export interface GameState {
   diplomacyMessage: string;
   events: GameEvent[];
   nextEventId: number;
+  completedMarketExchanges: string[];
 }
 
 interface GameRuntime {
@@ -262,6 +269,7 @@ const clearScene = (state: GameState) => {
   state.diplomacyMessage = '';
   state.nationResourceStocks = {};
   state.events = [];
+  state.completedMarketExchanges = [];
   resetMapMemory(state);
 };
 
@@ -313,6 +321,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       diplomacyMessage: '',
       events: [],
       nextEventId: 1,
+      completedMarketExchanges: [],
     };
   },
 
@@ -566,6 +575,7 @@ const game: Module<GameState, Record<string, unknown>> = {
           },
           factionIds: new Set(state.factions.map(({ id }) => id)),
           playerFactionId: state.playerFactionId,
+          completedMarketExchanges: state.completedMarketExchanges,
           diplomacy: {
             factions: state.factions,
             factionRelations: state.factionRelations,

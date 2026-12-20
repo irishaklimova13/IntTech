@@ -51,6 +51,7 @@ import { assignGathering, cancelGathering, updateGathering } from '../resources/
 import type { ResourceSource, NationResourceStocks } from '../resources/resources';
 import type { FactionId } from '../nations/types';
 import { applyDiplomacyEvent } from '../diplomacy/events';
+import { exchangeResources } from '../resources/market';
 
 interface FrameResources {
   sources: ResourceSource[];
@@ -59,6 +60,7 @@ interface FrameResources {
   reportDiplomacy?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
+  completedMarketExchanges?: string[];
   diplomacy?: CombatDiplomacy;
   autoCombat?: boolean;
 }
@@ -753,6 +755,19 @@ const applyEvents = (
 ): void => {
   for (const event of events) {
     switch (event.type) {
+      case 'MARKET_EXCHANGE_REQUESTED': {
+        if (!resources?.completedMarketExchanges || resources.playerFactionId === undefined) break;
+        const message = exchangeResources(
+          event.exchange,
+          entities,
+          resources.stocks,
+          event.factionId,
+          event.factionId === resources.playerFactionId,
+          resources.completedMarketExchanges,
+        );
+        resources.report?.(message || 'Обмен выполнен.');
+        break;
+      }
       case 'ALLIANCE_REQUESTED':
       case 'RIVALRY_DECLARED': {
         if (

@@ -16,6 +16,7 @@ export const BUILDING_COSTS: Record<string, ResourceCost> = {
   workshop: { wood: 70, stone: 30 },
   fortress: { wood: 100, stone: 100, ore: 50 },
   warehouse: { wood: 60, stone: 20 },
+  market: { wood: 60, stone: 20 },
 };
 
 export const UNIT_COSTS: Record<WeaponType | 'worker', ResourceCost> = {
