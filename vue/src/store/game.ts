@@ -1,5 +1,5 @@
 import { STARTING_RESOURCES } from '../game/resources/costs';
-import { exchangeResources, type MarketExchange } from '../game/resources/market';
+import type { MarketExchange } from '../game/resources/market';
 import type { Module } from 'vuex';
 import { toRaw } from 'vue';
 import type { SavedScenario } from '../game/scenarios/savedScenario';
@@ -148,6 +148,11 @@ export type GameEventPayload =
       type: 'GATHER_REQUESTED';
       entityId: string;
       resourceId: string;
+    }
+  | {
+      type: 'MARKET_EXCHANGE_REQUESTED';
+      exchange: MarketExchange;
+      factionId: FactionId;
     }
   | {
       type: 'RESOURCE_ADDED';
@@ -358,19 +363,6 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
   },
   mutations: {
-    EXCHANGE_RESOURCES(
-      state,
-      payload: { exchange: MarketExchange; canCommand: boolean; result: string },
-    ) {
-      payload.result = exchangeResources(
-        payload.exchange,
-        state.entities,
-        state.nationResourceStocks,
-        state.playerFactionId,
-        payload.canCommand,
-        state.completedMarketExchanges,
-      );
-    },
     // Keep the placements and removals corresponding to registry changes.
     DISCARD_EVENTS(state) {
       state.events = state.events.filter((event) => {
@@ -583,6 +575,7 @@ const game: Module<GameState, Record<string, unknown>> = {
           },
           factionIds: new Set(state.factions.map(({ id }) => id)),
           playerFactionId: state.playerFactionId,
+          completedMarketExchanges: state.completedMarketExchanges,
           diplomacy: {
             factions: state.factions,
             factionRelations: state.factionRelations,

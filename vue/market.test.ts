@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { advanceFrame } from './src/game/core/frame';
 import { test } from 'node:test';
 import { getBuildingType } from './src/game/entities/buildings';
 import { createBuilding } from './src/game/entities/entities';
@@ -90,4 +91,37 @@ test('проверка обмена для интерфейса не измен�
     validateMarketExchange({ ...exchange, amount: 201 }, [market], stocks, 1, true, completed),
     '',
   );
+});
+
+test('обмен из очереди выполняется в кадре только один раз', () => {
+  const stocks = { 1: { wood: 200, stone: 10, ore: 0, gold: 0 } };
+  const completed: string[] = [];
+  const messages: string[] = [];
+  const resources = {
+    sources: [], stocks, playerFactionId: 1, completedMarketExchanges: completed,
+    report: (message: string) => messages.push(message),
+  };
+  const event = { type: 'MARKET_EXCHANGE_REQUESTED' as const, id: 1, exchange, factionId: 1 };
+  assert.equal(stocks[1].wood, 200);
+  advanceFrame([market], [event, event], 0, undefined, resources);
+  assert.equal(stocks[1].wood, 100);
+  assert.equal(stocks[1].stone, 100);
+  assert.deepEqual(completed, [exchange.id]);
+  assert.equal(messages[0], 'Обмен выполнен.');
+  assert.equal(messages[1], 'Операция уже выполнена.');
+});
+
+test('кадр повторно проверяет запасы перед обменом', () => {
+  const stocks = { 1: { wood: 50, stone: 10, ore: 0, gold: 0 } };
+  const completed: string[] = [];
+  let message = '';
+  advanceFrame([market], [{
+    type: 'MARKET_EXCHANGE_REQUESTED', id: 1, exchange, factionId: 1,
+  }], 0, undefined, {
+    sources: [], stocks, playerFactionId: 1, completedMarketExchanges: completed,
+    report: (value) => { message = value; },
+  });
+  assert.equal(message, 'Недостаточно ресурсов.');
+  assert.deepEqual(stocks[1], { wood: 50, stone: 10, ore: 0, gold: 0 });
+  assert.deepEqual(completed, []);
 });

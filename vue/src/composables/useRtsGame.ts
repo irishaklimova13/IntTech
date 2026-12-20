@@ -1144,9 +1144,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   );
 
   const exchangeAtMarket = (exchange: MarketExchange): string => {
-    const payload = { exchange, canCommand: canCommand.value, result: '' };
-    store.commit('game/EXCHANGE_RESOURCES', payload);
-    return payload.result;
+    const error = marketExchangeError(exchange);
+    if (error) return error;
+    enqueue({
+      type: 'MARKET_EXCHANGE_REQUESTED',
+      exchange,
+      factionId: playerFactionId.value,
+    });
+    return '';
   };
 
   const spawnCharacter = (role: 'combat' | 'worker'): boolean => {

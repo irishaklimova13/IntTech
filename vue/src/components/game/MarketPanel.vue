@@ -88,7 +88,7 @@ const confirmExchange = () => {
     return;
   }
   amount.value = '';
-  message.value = 'Обмен выполнен.';
+  message.value = 'Запрос на обмен отправлен.';
 };
 </script>
 
