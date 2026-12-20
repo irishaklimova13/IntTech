@@ -72,19 +72,18 @@ const ringStyle = computed(() => {
 </script>
 
 <style scoped>
-.building-footprint,
-.building-shadow {
+.building-footprint {
   position: absolute;
   transform: rotate(26.565deg) skewX(-36.87deg) scaleY(0.707);
   transform-origin: center;
-}
-
-.building-footprint {
   opacity: 0.28;
   filter: blur(1px);
 }
 
 .building-shadow {
+  position: absolute;
+  transform: rotate(26.565deg) skewX(-36.87deg) scaleY(0.707);
+  transform-origin: center;
   background: rgba(0, 0, 0, 0.22);
   border-radius: 48%;
   filter: blur(5px);
@@ -120,7 +119,6 @@ const ringStyle = computed(() => {
 }
 
 .wall-left, .wall-right {
-  background: var(--building-color, #eab308);
   position: absolute;
   width: 34px;
   height: 26px;
@@ -130,6 +128,7 @@ const ringStyle = computed(() => {
 
 .wall-left {
   left: -1px;
+  background: var(--building-color, #eab308);
   border-left: 1px solid #a16207;
   border-bottom: 1px solid #a16207;
   transform-origin: bottom left;
@@ -138,6 +137,7 @@ const ringStyle = computed(() => {
 
 .wall-right {
   right: -1px;
+  background: var(--building-color, #eab308);
   filter: brightness(0.8);
   border-right: 1px solid #854d0e;
   border-bottom: 1px solid #854d0e;
@@ -230,21 +230,8 @@ const ringStyle = computed(() => {
   transform: skewX(-26.56deg);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
 }
-.heart-smoke {
-  position:absolute;
-  left:12px;
-  bottom:53px;
-  z-index:5;
-  color:#fda4af;
-  font-size:18px;
-  pointer-events:none;
-  animation:heart-smoke 1.5s ease-out forwards;
-}
-@keyframes heart-smoke {
-  from { opacity:0; transform:scale(.4); }
-  20% { opacity:.85; }
-  to { opacity:0; transform:translate(10px,-38px) scale(1.3); }
-}
+.heart-smoke { position:absolute; left:12px; bottom:53px; z-index:5; color:#fda4af; font-size:18px; pointer-events:none; animation:heart-smoke 1.5s ease-out forwards; }
+@keyframes heart-smoke { from { opacity:0; transform:scale(.4); } 20% { opacity:.85; } to { opacity:0; transform:translate(10px,-38px) scale(1.3); } }
 .house.is-hit { animation:building-hit .35s ease-out; }
 @keyframes building-hit { 25% { filter:brightness(1.4); } }
 @media (prefers-reduced-motion:reduce) { .heart-smoke, .house.is-hit { animation:none; } }

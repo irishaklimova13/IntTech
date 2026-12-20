@@ -5,7 +5,10 @@ import type { FactionId } from '../nations/types';
 import { factionTeamId } from '../nations/factions';
 import { evaluateAlliance } from './alliance';
 import type { AllianceReason } from './alliance';
-import { setFactionRelation, type FactionRelation } from './relations';
+import {
+  setFactionRelation,
+  type FactionRelation,
+} from './relations';
 
 export type DiplomacyEvent = {
   type: 'ALLIANCE_REQUESTED' | 'RIVALRY_DECLARED';
@@ -21,26 +24,35 @@ const allianceMessages: Record<AllianceReason, string> = {
   equalOrWeaker: 'Союз принят: получатель не сильнее инициатора.',
 };
 
-export const changeRelation = (
-  diplomacy: CombatDiplomacy,
+const updateLegacyTeam = (
   entities: Entity[],
-  playerId: FactionId,
+  diplomacy: CombatDiplomacy,
+  playerFactionId: FactionId,
   first: FactionId,
   second: FactionId,
   relation: FactionRelation,
-): boolean => {
-  const { factions, factionRelations } = diplomacy;
-  if (!setFactionRelation(factionRelations, factions, first, second, relation)) return false;
-  if (first !== playerId && second !== playerId) return true;
-
-  const otherId = first === playerId ? second : first;
-  const other = factions.find(item => item.id === otherId)!;
-  other.isEnemy = relation === 'rival';
-  const groupId = factionTeamId(other);
-  for (const entity of entities) {
-    if (entity.factionId === otherId) entity.groupId = groupId;
+): void => {
+  if (first !== playerFactionId && second !== playerFactionId) {
+    return;
   }
-  return true;
+
+  const otherId = first === playerFactionId ? second : first;
+
+  const faction = diplomacy.factions.find(
+    (item) => item.id === otherId,
+  );
+
+  if (!faction) return;
+
+  faction.isEnemy = relation === 'rival';
+
+  const groupId = factionTeamId(faction);
+
+  for (const entity of entities) {
+    if (entity.factionId === otherId) {
+      entity.groupId = groupId;
+    }
+  }
 };
 
 export const applyDiplomacyEvent = (
@@ -78,16 +90,33 @@ export const applyDiplomacyEvent = (
 
     message = allianceMessages[decision.reason];
 
-    if (!decision.accepted) return `${recipient.name}: ${message}`;
+    if (!decision.accepted) {
+      return `${recipient.name}: ${message}`;
+    }
 
     relation = 'allied';
   }
 
-  const updated = changeRelation(
-    diplomacy, entities, playerFactionId, proposerId, recipientId, relation,
+  const updated = setFactionRelation(
+    factionRelations,
+    factions,
+    proposerId,
+    recipientId,
+    relation,
   );
 
-  if (!updated) return 'Не удалось изменить отношения.';
+  if (!updated) {
+    return 'Не удалось изменить отношения.';
+  }
+
+  updateLegacyTeam(
+    entities,
+    diplomacy,
+    playerFactionId,
+    proposerId,
+    recipientId,
+    relation,
+  );
 
   return `${proposer.name} — ${recipient.name}: ${message}`;
 };

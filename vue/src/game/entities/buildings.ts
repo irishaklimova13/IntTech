@@ -1,4 +1,4 @@
-import type { Building, BuildingType, Entity } from './entities';
+import type { Building, BuildingType } from './entities';
 
 export const BUILDING_TYPES: readonly BuildingType[] = [
   {
@@ -57,11 +57,6 @@ export const buildingOccupiesTile = (
     tileY < top + building.sizeTiles
   );
 };
-
-export const occupiesTile = (entity: Entity, x: number, y: number): boolean =>
-  entity.kind === 'building'
-    ? buildingOccupiesTile(entity, x, y)
-    : Math.round(entity.x) === x && Math.round(entity.y) === y;
 
 const getFootprint = (
   building: Pick<Building, 'x' | 'y' | 'sizeTiles'>,

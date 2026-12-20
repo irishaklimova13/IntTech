@@ -15,48 +15,68 @@ import {
 
 import { advanceFrame } from '../game/core/frame';
 
-import { createUnitActions, type UnitEffects } from '../game/combat/unitActions';
-import { createCombatVisuals, type CombatVisual } from '../game/combat/combatVisuals';
+import {
+  createUnitActions,
+  type UnitEffects,
+} from '../game/combat/unitActions';
+
+import {
+  createCombatVisuals,
+  type CombatVisual,
+} from '../game/combat/combatVisuals';
 
 import {
   createDefaultMap,
   getTerrainAt,
+  canTraverseTerrain,
   setActiveMap,
+  type MapTile,
 } from '../game/map/terrain';
 
-import { getTileIndex, type MapModel } from '../game/map/mapModel';
+import type { MapModel } from '../game/map/mapModel';
 import {
   createFactionMapMemory,
   updateFactionMapMemory,
   type FactionMapMemory,
 } from '../game/map/factionVisibility';
 import { createMapMemory } from '../game/map/mapMemory';
-import { changeRelation } from '../game/diplomacy/events';
-import { createInitialFactions } from '../game/nations/factions';
+import { createInitialFactions, factionTeamId } from '../game/nations/factions';
 import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
 import {
   initializeFactionRelations,
   removeFactionRelations,
+  setFactionRelation,
   type FactionRelation,
   type FactionRelations,
 } from '../game/diplomacy/relations';
 
 import {
-  RESOURCE_TYPES,
   type ResourceSource,
   type NationResourceStocks,
 } from '../game/resources/resources';
 
-import { canAddEntity, validPlacementTerrain } from '../game/movement/collision';
-import { occupiesTile } from '../game/entities/buildings';
+import { canAddEntity } from '../game/movement/collision';
+import { buildingOccupiesTile } from '../game/entities/buildings';
+
+const occupies = (entity: Entity, x: number, y: number): boolean =>
+  entity.kind === 'building' ? buildingOccupiesTile(entity, x, y)
+    : Math.round(entity.x) === x && Math.round(entity.y) === y;
 
 const validEditorEntity = (state: GameState, entity: Entity): boolean => {
   setActiveMap(state.map);
   if (!Number.isInteger(entity.x) || !Number.isInteger(entity.y)) return false;
   if (!state.factions.some(faction => faction.id === entity.factionId)) return false;
   if (!canAddEntity(entity, state.entities.filter(item => item.id !== entity.id))) return false;
-  if (state.resourceSources.some(item => occupiesTile(entity, item.x, item.y))) return false;
-  return validPlacementTerrain(entity);
+  if (state.resourceSources.some(item => occupies(entity, item.x, item.y))) return false;
+  if (entity.kind === 'unit') {
+    return canTraverseTerrain(entity.x, entity.y, entity.movementType);
+  }
+  for (let x = entity.x; x < entity.x + entity.sizeTiles; x++) {
+    for (let y = entity.y; y < entity.y + entity.sizeTiles; y++) {
+      if (getTerrainAt(x, y) !== 'land') return false;
+    }
+  }
+  return true;
 };
 
 export type GameEventPayload =
@@ -66,8 +86,16 @@ export type GameEventPayload =
       placement?: 'factionBase' | 'factionUnit';
       purchase?: boolean;
     }
-  | { type: 'ENTITY_REMOVED'; entityId: string; factionRemoval?: true }
-  | { type: 'DAMAGE_REQUESTED'; entityId: string; amount: number }
+  | {
+      type: 'ENTITY_REMOVED';
+      entityId: string;
+      factionRemoval?: true;
+    }
+  | {
+      type: 'DAMAGE_REQUESTED';
+      entityId: string;
+      amount: number;
+    }
   | {
       type: 'MOVE_REQUESTED';
       entityId: string;
@@ -82,21 +110,65 @@ export type GameEventPayload =
       role?: UnitRole;
       factionId?: FactionId;
     }
-  | { type: 'ATTACK_REQUESTED'; entityId: string; targetId: string; queued?: boolean }
-  | { type: 'BOARD_REQUESTED'; entityId: string; boatId: string }
-  | { type: 'DISEMBARK_REQUESTED'; boatId: string }
-  | { type: 'RALLY_REQUESTED'; buildingId: string; target: { x: number; y: number } }
-  | { type: 'HOLD_REQUESTED'; entityId: string }
-  | { type: 'HEAL_REQUESTED'; entityId: string; queued?: boolean }
-  | { type: 'GATHER_REQUESTED'; entityId: string; resourceId: string }
-  | { type: 'RESOURCE_ADDED'; resource: ResourceSource }
-  | { type: 'RESOURCE_REMOVED'; resourceId: string }
-  | { type: 'ALLIANCE_REQUESTED'; proposerId: FactionId; recipientId: FactionId }
-  | { type: 'RIVALRY_DECLARED'; proposerId: FactionId; recipientId: FactionId };
+  | {
+      type: 'ATTACK_REQUESTED';
+      entityId: string;
+      targetId: string;
+      queued?: boolean;
+    }
+  | {
+      type: 'BOARD_REQUESTED';
+      entityId: string;
+      boatId: string;
+    }
+  | {
+      type: 'DISEMBARK_REQUESTED';
+      boatId: string;
+    }
+  | {
+      type: 'RALLY_REQUESTED';
+      buildingId: string;
+      target: { x: number; y: number };
+    }
+  | {
+      type: 'HOLD_REQUESTED';
+      entityId: string;
+    }
+  | {
+      type: 'HEAL_REQUESTED';
+      entityId: string;
+      queued?: boolean;
+    }
+  | {
+      type: 'GATHER_REQUESTED';
+      entityId: string;
+      resourceId: string;
+    }
+  | {
+      type: 'RESOURCE_ADDED';
+      resource: ResourceSource;
+    }
+    | {
+      type: 'RESOURCE_REMOVED';
+      resourceId: string;
+    }
+  | {
+      type: 'ALLIANCE_REQUESTED';
+      proposerId: FactionId;
+      recipientId: FactionId;
+    }
+  | {
+      type: 'RIVALRY_DECLARED';
+      proposerId: FactionId;
+      recipientId: FactionId;
+    };
 
 export type GameEvent = GameEventPayload & { id: number };
 
-export type FramePayload = number | { deltaSeconds: number; autoCombat?: boolean };
+export type FramePayload = number | {
+  deltaSeconds: number;
+  autoCombat?: boolean;
+};
 
 export interface GameState {
   factions: Faction[];
@@ -106,6 +178,7 @@ export interface GameState {
   effects: Record<string, UnitEffects>;
   combatVisuals: CombatVisual[];
   map: MapModel;
+  mapTiles: MapTile[];
   factionMapMemory: FactionMapMemory;
   entities: Entity[];
   resourceSources: ResourceSource[];
@@ -158,21 +231,8 @@ const refreshMapMemory = (state: GameState): void => {
     state.factionRelations,
   );
 
-  if (updated !== previous) state.factionMapMemory = updated;
-};
-
-const configureRelation = (
-  state: GameState,
-  first: FactionId,
-  second: FactionId,
-  relation: FactionRelation,
-) => {
-  const entities = state.events.length ? state.entities.slice() : state.entities;
-  for (const event of state.events) {
-    if (event.type === 'ENTITY_ADDED') entities.push(event.entity);
-  }
-  if (changeRelation(state, entities, state.playerFactionId, first, second, relation)) {
-    refreshMapMemory(state);
+  if (updated !== previous) {
+    state.factionMapMemory = updated;
   }
 };
 
@@ -180,28 +240,23 @@ const resetMapMemory = (state: GameState): void => {
   state.factionMapMemory = createFactionMapMemory(state.map, state.factions);
 };
 
-const emptyScene = () => ({
-  effects: {},
-  combatVisuals: [],
-  entities: [],
-  resourceSources: [],
-  economyMessage: '',
-  diplomacyMessage: '',
-  events: [],
-});
-
-const resetScene = (state: GameState, map?: MapModel) => {
+const clearScene = (state: GameState) => {
   runtimes.delete(state);
-  Object.assign(state, emptyScene(), createNationState());
-  if (map) {
-    state.map = map;
-    state.nextEventId = 1;
-    setActiveMap(state.map);
-  }
+  state.effects = {};
+  state.combatVisuals = [];
+  state.entities = [];
+  state.resourceSources = [];
+  state.economyMessage = '';
+  state.diplomacyMessage = '';
+  state.nationResourceStocks = {};
+  state.events = [];
   resetMapMemory(state);
 };
 
-const runtimeFor = (state: GameState, random?: () => number): GameRuntime => {
+const runtimeFor = (
+  state: GameState,
+  random?: () => number,
+): GameRuntime => {
   let runtime = runtimes.get(state);
 
   if (!runtime || random) {
@@ -235,9 +290,16 @@ const game: Module<GameState, Record<string, unknown>> = {
 
     return {
       ...nations,
-      ...emptyScene(),
+      effects: {},
+      combatVisuals: [],
       map,
+      mapTiles: map.tiles,
       factionMapMemory: createFactionMapMemory(map, nations.factions),
+      entities: [],
+      resourceSources: [],
+      economyMessage: '',
+      diplomacyMessage: '',
+      events: [],
       nextEventId: 1,
     };
   },
@@ -248,6 +310,10 @@ const game: Module<GameState, Record<string, unknown>> = {
     mapBounds: (state) => state.map.bounds,
 
     mapTiles: (state) => state.map.tiles,
+
+    factionMapMemory: (state) => state.factionMapMemory,
+
+    playerMapMemory: (state) => state.factionMapMemory[state.playerFactionId],
 
     entities: (state) => state.entities,
 
@@ -269,9 +335,16 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
 
     SET_MAP(state, map: MapModel) {
-      if (state.entities.length || state.resourceSources.length || state.events.length) return;
+      if (
+        state.entities.length > 0 ||
+        state.resourceSources.length > 0 ||
+        state.events.length > 0
+      ) {
+        return;
+      }
 
       state.map = map;
+      state.mapTiles = state.map.tiles;
       resetMapMemory(state);
 
       setActiveMap(state.map);
@@ -283,16 +356,15 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (!Number.isInteger(x) || !Number.isInteger(y)) return;
       if (terrain !== 'land' && terrain !== 'water') return;
       if (state.events.length) return;
-      if (state.entities.some(entity => occupiesTile(entity, x, y))) return;
+      if (state.entities.some(entity => occupies(entity, x, y))) return;
       if (state.resourceSources.some(item => item.x === x && item.y === y)) return;
-      const { tiles, bridges } = state.map;
-      const index = getTileIndex(state.map, x, y);
-      if (index < 0 || tiles[index].terrain === terrain) return;
-      state.map = {
-        ...state.map,
-        tiles: tiles.with(index, { x, y, terrain }),
-        bridges: bridges.filter(item => item.x !== x || item.y !== y),
-      };
+      const tile = state.map.tiles.find((item) => item.x === x && item.y === y);
+      if (!tile || tile.terrain === terrain) return;
+      const tiles = state.map.tiles.map((item) => item.x === x && item.y === y
+        ? { ...item, terrain } : item);
+      const bridges = state.map.bridges.filter((item) => item.x !== x || item.y !== y);
+      state.map = { ...state.map, tiles, bridges };
+      state.mapTiles = tiles;
       setActiveMap(state.map);
     },
 
@@ -309,9 +381,9 @@ const game: Module<GameState, Record<string, unknown>> = {
       setActiveMap(state.map);
       if (state.events.length || getTerrainAt(source.x, source.y) !== 'land') return;
       if (!Number.isInteger(source.x) || !Number.isInteger(source.y)) return;
-      if (!RESOURCE_TYPES.includes(source.type)) return;
+      if (!['wood', 'stone', 'ore', 'gold'].includes(source.type)) return;
       if (!Number.isSafeInteger(source.amount) || source.amount <= 0) return;
-      if (state.entities.some(item => occupiesTile(item, source.x, source.y))) return;
+      if (state.entities.some(item => occupies(item, source.x, source.y))) return;
       if (state.resourceSources.some(item => item.id !== source.id &&
         item.x === source.x && item.y === source.y)) return;
       const index = state.resourceSources.findIndex(item => item.id === source.id);
@@ -327,7 +399,7 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
 
     EDITOR_STOCK(state, payload: { id: FactionId; type: ResourceType; amount: number }) {
-      if (!RESOURCE_TYPES.includes(payload.type)) return;
+      if (!['wood', 'stone', 'ore', 'gold'].includes(payload.type)) return;
       const stock = state.nationResourceStocks[payload.id];
       if (!stock || !Number.isSafeInteger(payload.amount) || payload.amount < 0) return;
       stock[payload.type] = payload.amount;
@@ -352,7 +424,33 @@ const game: Module<GameState, Record<string, unknown>> = {
       second: FactionId;
       relation: FactionRelation;
     }) {
-      configureRelation(state, first, second, relation);
+      const updated = setFactionRelation(
+        state.factionRelations,
+        state.factions,
+        first,
+        second,
+        relation,
+      );
+      if (!updated) return;
+
+      refreshMapMemory(state);
+
+      if (first === state.playerFactionId || second === state.playerFactionId) {
+        const otherId = first === state.playerFactionId ? second : first;
+        const other = state.factions.find((item) => item.id === otherId);
+        if (!other) return;
+
+        other.isEnemy = relation === 'rival';
+        const teamId = factionTeamId(other);
+        for (const entity of state.entities) {
+          if (entity.factionId === otherId) entity.groupId = teamId;
+        }
+        for (const event of state.events) {
+          if (event.type === 'ENTITY_ADDED' && event.entity.factionId === otherId) {
+            event.entity.groupId = teamId;
+          }
+        }
+      }
     },
 
     UPDATE_FACTION(state, { id, changes }: {
@@ -365,8 +463,24 @@ const game: Module<GameState, Record<string, unknown>> = {
       if (changes.name !== undefined) faction.name = changes.name;
       if (changes.isEnemy === undefined) return;
 
-      const relation = changes.isEnemy ? 'rival' : 'allied';
-      configureRelation(state, state.playerFactionId, id, relation);
+      faction.isEnemy = changes.isEnemy;
+      setFactionRelation(
+        state.factionRelations,
+        state.factions,
+        state.playerFactionId,
+        id,
+        changes.isEnemy ? 'rival' : 'allied',
+      );
+      refreshMapMemory(state);
+      const teamId = factionTeamId(faction);
+      for (const entity of state.entities) {
+        if (entity.factionId === id) entity.groupId = teamId;
+      }
+      for (const event of state.events) {
+        if (event.type === 'ENTITY_ADDED' && event.entity.factionId === id) {
+          event.entity.groupId = teamId;
+        }
+      }
     },
 
     REMOVE_FACTION(state, id: FactionId) {
@@ -377,7 +491,9 @@ const game: Module<GameState, Record<string, unknown>> = {
       removeFactionRelations(state.factionRelations, id);
       delete state.nationResourceStocks[id];
       delete state.factionMapMemory[id];
-      const ownedEntities = state.entities.filter(entity => entity.factionId === id);
+      const ownedEntities = state.entities.filter(
+        (entity) => entity.factionId === id,
+      );
       const ownedEntityIds = new Set(ownedEntities.map((entity) => entity.id));
       for (const event of state.events) {
         if (event.type === 'ENTITY_ADDED' && event.entity.factionId === id) {
@@ -385,9 +501,10 @@ const game: Module<GameState, Record<string, unknown>> = {
         }
       }
       state.events = state.events.filter((event) => {
-        return event.type === 'ENTITY_ADDED'
-          ? event.entity.factionId !== id
-          : !targetsOwnedEntity(event, ownedEntityIds);
+        if (event.type === 'ENTITY_ADDED') {
+          return event.entity.factionId !== id;
+        }
+        return !targetsOwnedEntity(event, ownedEntityIds);
       });
       for (const entity of ownedEntities) {
         enqueueEvent(state, {
@@ -399,10 +516,12 @@ const game: Module<GameState, Record<string, unknown>> = {
       refreshMapMemory(state);
     },
 
-    SET_SELECTION(state, selectedIds: string[] | Set<string>) {
-      const ids = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
+    SET_SELECTION(state, selectedIds: string[]) {
+      const ids = new Set(selectedIds);
 
-      for (const entity of state.entities) entity.isSelected = ids.has(entity.id);
+      for (const entity of state.entities) {
+        entity.isSelected = ids.has(entity.id);
+      }
     },
 
     CONFIGURE_RANDOM(state, random: () => number) {
@@ -410,8 +529,12 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
 
     PROCESS_FRAME(state, payload: FramePayload) {
-      const deltaSeconds = typeof payload === 'number' ? payload : payload.deltaSeconds;
-      const autoCombat = typeof payload === 'number' ? true : payload.autoCombat ?? true;
+      const deltaSeconds = typeof payload === 'number'
+        ? payload
+        : payload.deltaSeconds;
+      const autoCombat = typeof payload === 'number'
+        ? true
+        : (payload.autoCombat ?? true);
 
       setActiveMap(state.map);
 
@@ -453,26 +576,35 @@ const game: Module<GameState, Record<string, unknown>> = {
       refreshMapMemory(state);
     },
 
-    CLEAR_ENTITIES(state) {
-      runtimes.delete(state);
-      Object.assign(state, emptyScene());
-      state.nationResourceStocks = {};
+    CLEAR_ENTITIES: clearScene,
+
+    RESET_GAME(state) {
+      clearScene(state);
+      Object.assign(state, createNationState());
       resetMapMemory(state);
     },
 
-    RESET_GAME(state) {
-      resetScene(state);
+    CREATE_CUSTOM_SCENE(state, map: MapModel) {
+      clearScene(state);
+      Object.assign(state, createNationState());
+
+      state.map = map;
+      state.mapTiles = state.map.tiles;
+      state.nextEventId = 1;
+      resetMapMemory(state);
+
+      setActiveMap(state.map);
     },
 
-    CREATE_CUSTOM_SCENE: resetScene,
-
     LOAD_SCENARIO(state, scenario: SavedScenario) {
-      const entities = scenario.entities.map(entity => restoreEntityCharacteristics(entity));
+      const entities = scenario.entities.map(entity =>
+        restoreEntityCharacteristics(entity)
+      );
 
-      runtimes.delete(state);
-      Object.assign(state, emptyScene());
+      clearScene(state);
 
       state.map = scenario.map;
+      state.mapTiles = state.map.tiles;
 
       state.factions = scenario.factions;
       state.factionRelations = scenario.factionRelations;
@@ -506,6 +638,18 @@ const game: Module<GameState, Record<string, unknown>> = {
   },
 
   actions: {
+    discardEvents({ commit }) {
+      commit('DISCARD_EVENTS');
+    },
+
+    enqueueEvent({ commit }, payload: GameEventPayload) {
+      commit('ENQUEUE_EVENT', payload);
+    },
+
+    processFrame({ commit }, payload: FramePayload) {
+      commit('PROCESS_FRAME', payload);
+    },
+
     clear({ commit }) {
       commit('RESET_GAME');
     },

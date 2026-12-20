@@ -119,7 +119,9 @@ const hasClearLine = (
       nextY += deltaY;
     }
 
-    if (isBlocked(current.x, current.y)) return false;
+    if (isBlocked(current.x, current.y)) {
+      return false;
+    }
   }
 
   return !isBlocked(target.x, target.y);
@@ -143,12 +145,12 @@ const reconstructPath = (target: SearchNode): Point[] => {
   const path: Point[] = [];
   let node: SearchNode | null = target;
 
-  while (node?.parent) {
+  while (node) {
     path.push({ x: node.x, y: node.y });
     node = node.parent;
   }
 
-  return path.reverse();
+  return path.reverse().slice(1);
 };
 
 const isDiagonalBlocked = (
@@ -157,10 +159,44 @@ const isDiagonalBlocked = (
   dy: number,
   isBlocked: BlockedCheck,
 ): boolean => {
-  if (dx === 0 || dy === 0) return false;
+  if (dx === 0 || dy === 0) {
+    return false;
+  }
 
   return isBlocked(current.x + dx, current.y) ||
     isBlocked(current.x, current.y + dy);
+};
+
+const updateNeighbor = (
+  open: Map<string, SearchNode>,
+  current: SearchNode,
+  point: Point,
+  target: Point,
+  cost: number,
+): void => {
+  const key = tileKey(point.x, point.y);
+  const nextG = current.g + cost;
+  const existing = open.get(key);
+
+  if (existing && nextG >= existing.g) {
+    return;
+  }
+
+  const nextF = nextG + heuristic(point, target);
+
+  if (existing) {
+    existing.g = nextG;
+    existing.f = nextF;
+    existing.parent = current;
+    return;
+  }
+
+  open.set(key, {
+    ...point,
+    g: nextG,
+    f: nextF,
+    parent: current,
+  });
 };
 
 const expandNeighbors = (
@@ -178,20 +214,15 @@ const expandNeighbors = (
 
     const key = tileKey(point.x, point.y);
 
-    if (closed.has(key) || isBlocked(point.x, point.y)) continue;
+    if (closed.has(key) || isBlocked(point.x, point.y)) {
+      continue;
+    }
 
-    if (isDiagonalBlocked(current, dx, dy, isBlocked)) continue;
+    if (isDiagonalBlocked(current, dx, dy, isBlocked)) {
+      continue;
+    }
 
-    const costFromStart = current.g + cost;
-    const existing = open.get(key);
-    if (existing && existing.g <= costFromStart) continue;
-
-    open.set(key, {
-      ...point,
-      g: costFromStart,
-      f: costFromStart + heuristic(point, target),
-      parent: current,
-    });
+    updateNeighbor(open, current, point, target, cost);
   }
 };
 
@@ -203,7 +234,9 @@ const findPathToTile = (
   target: Point,
   isBlocked: BlockedCheck,
 ): Point[] => {
-  if (sameTile(start, target)) return [target];
+  if (sameTile(start, target)) {
+    return [target];
+  }
 
   const open = new Map<string, SearchNode>();
   const closed = new Set<string>();
@@ -220,9 +253,13 @@ const findPathToTile = (
   while (open.size > 0) {
     const current = selectBestNode(open);
 
-    if (!current) break;
+    if (!current) {
+      break;
+    }
 
-    if (sameTile(current, target)) return reconstructPath(current);
+    if (sameTile(current, target)) {
+      return reconstructPath(current);
+    }
 
     const key = tileKey(current.x, current.y);
 
@@ -241,22 +278,56 @@ const findPathToTile = (
   return [];
 };
 
-const smoothPath = (start: Point, path: Point[], isBlocked: BlockedCheck): Point[] => {
-  if (path.length <= 1) return path;
+const findFurthestVisible = (
+  from: Point,
+  path: Point[],
+  index: number,
+  isBlocked: BlockedCheck,
+): number => {
+  for (
+    let candidate = path.length - 1;
+    candidate >= index;
+    candidate--
+  ) {
+    if (hasClearLine(from, path[candidate]!, isBlocked)) {
+      return candidate;
+    }
+  }
+
+  return index;
+};
+
+/**
+ * Removes intermediate tiles when a direct segment is clear.
+ */
+const smoothPath = (
+  start: Point,
+  path: Point[],
+  isBlocked: BlockedCheck,
+): Point[] => {
+  if (path.length <= 1) {
+    return path;
+  }
 
   const smoothed: Point[] = [];
   let from = start;
   let index = 0;
+
   while (index < path.length) {
-    // Keep the next waypoint if no longer segment is clear.
-    let furthest = path.length - 1;
-    while (furthest > index && !hasClearLine(from, path[furthest], isBlocked)) {
-      furthest--;
-    }
-    from = path[furthest];
-    smoothed.push(from);
-    index = furthest + 1;
+    const visibleIndex = findFurthestVisible(
+      from,
+      path,
+      index,
+      isBlocked,
+    );
+
+    const next = path[visibleIndex]!;
+
+    smoothed.push(next);
+    from = next;
+    index = visibleIndex + 1;
   }
+
   return smoothed;
 };
 
@@ -269,12 +340,16 @@ const collectTargetCandidates = (
 
   for (let dx = -radius; dx <= radius; dx++) {
     for (let dy = -radius; dy <= radius; dy++) {
-      if (dx === 0 && dy === 0) continue;
+      if (dx === 0 && dy === 0) {
+        continue;
+      }
 
       const x = target.x + dx;
       const y = target.y + dy;
 
-      if (isBlocked(x, y)) continue;
+      if (isBlocked(x, y)) {
+        continue;
+      }
 
       candidates.push({
         x,
@@ -291,6 +366,50 @@ const collectTargetCandidates = (
   );
 };
 
+const findAlternativePath = (
+  start: Point,
+  actualStart: Point,
+  target: Point,
+  isBlocked: BlockedCheck,
+): Point[] => {
+  const candidates = collectTargetCandidates(target, isBlocked);
+
+  for (const candidate of candidates) {
+    const path = findPathToTile(start, candidate, isBlocked);
+
+    if (path.length > 0) {
+      return smoothPath(actualStart, [start, ...path], isBlocked);
+    }
+  }
+
+  return [];
+};
+
+const findExactTargetPath = (
+  start: Point,
+  actualStart: Point,
+  requestedTarget: Point,
+  exactTarget: Point,
+  isBlocked: BlockedCheck,
+): Point[] => {
+  if (hasClearLine(actualStart, exactTarget, isBlocked)) {
+    return [exactTarget];
+  }
+
+  const path = findPathToTile(start, requestedTarget, isBlocked);
+
+  if (path.length === 0) {
+    return [];
+  }
+
+  path[path.length - 1] = exactTarget;
+
+  return smoothPath(actualStart, [start, ...path], isBlocked);
+};
+
+/**
+ * Finds a route to the requested point or a reachable alternative.
+ */
 export const findPath = (
   startX: number,
   startY: number,
@@ -303,18 +422,20 @@ export const findPath = (
   const requestedTarget = roundPoint(targetX, targetY);
   const exactTarget = { x: targetX, y: targetY };
 
-  if (isBlocked(requestedTarget.x, requestedTarget.y)) {
-    for (const candidate of collectTargetCandidates(requestedTarget, isBlocked)) {
-      const path = findPathToTile(start, candidate, isBlocked);
-      if (path.length) return smoothPath(actualStart, [start, ...path], isBlocked);
-    }
-    return [];
+  if (!isBlocked(requestedTarget.x, requestedTarget.y)) {
+    return findExactTargetPath(
+      start,
+      actualStart,
+      requestedTarget,
+      exactTarget,
+      isBlocked,
+    );
   }
 
-  if (hasClearLine(actualStart, exactTarget, isBlocked)) return [exactTarget];
-  const path = findPathToTile(start, requestedTarget, isBlocked);
-  if (!path.length) return [];
-
-  path[path.length - 1] = exactTarget;
-  return smoothPath(actualStart, [start, ...path], isBlocked);
+  return findAlternativePath(
+    start,
+    actualStart,
+    requestedTarget,
+    isBlocked,
+  );
 };

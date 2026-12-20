@@ -1,11 +1,12 @@
-import type { Entity } from '../entities/entities';
+import type { Entity, ResourceType } from '../entities/entities';
 import type { MapModel } from '../map/mapModel';
 import type { GameState } from '../../store/game';
-import { RESOURCE_NAMES, RESOURCE_TYPES, type ResourceSource } from '../resources/resources';
+import type { ResourceSource } from '../resources/resources';
+import { RESOURCE_NAMES } from '../resources/resources';
 import { createMapBounds, isValidSectionCount, SECTION_SIZE } from '../map/mapModel';
-import { getActiveMap, setActiveMap, getTerrainAt } from '../map/terrain';
-import { occupiesTile, getBuildingType } from '../entities/buildings';
-import { canAddEntity, validPlacementTerrain } from '../movement/collision';
+import { getActiveMap, setActiveMap, getTerrainAt, canTraverseTerrain } from '../map/terrain';
+import { buildingOccupiesTile, getBuildingType } from '../entities/buildings';
+import { canAddEntity } from '../movement/collision';
 import { WEAPONS } from '../combat/weapons';
 import { getFactionRelation } from '../diplomacy/relations';
 import type { MapMemory } from '../map/mapMemory';
@@ -39,11 +40,11 @@ const isText = (value: unknown): value is string =>
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
+const isNonNegative = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
-
-const isNonNegative = (value: unknown): value is number =>
-  isFiniteNumber(value) && value >= 0;
 
 const isInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value);
@@ -51,6 +52,7 @@ const isInteger = (value: unknown): value is number =>
 const hasKey = (object: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(object, key);
 
+const resourceTypes = Object.keys(RESOURCE_NAMES) as ResourceType[];
 
 function validateMap(map: unknown): asserts map is MapModel {
   if (!isRecord(map) || !isInteger(map.sections) || !isValidSectionCount(map.sections)) {
@@ -95,18 +97,20 @@ function validateMap(map: unknown): asserts map is MapModel {
 
 function validateFactions(scenario: SavedScenario): void {
   const { factions, playerFactionId, nextFactionId, factionRelations } = scenario;
-  if (!factions.length) {
+  if (!Array.isArray(factions) || !factions.length || !isRecord(factionRelations)) {
     throw new Error('Некорректные данные наций.');
   }
   const ids = new Set<number>();
   for (const faction of factions) {
-    if (faction.id === 0 || ids.has(faction.id)) {
+    if (!isRecord(faction) || !isAmount(faction.id) || faction.id === 0 ||
+        ids.has(faction.id) || !isText(faction.name) || !isText(faction.color) ||
+        typeof faction.isEnemy !== 'boolean') {
       throw new Error('Некорректная нация.');
     }
     ids.add(faction.id);
   }
   const player = factions.find(faction => faction.id === playerFactionId);
-  if (!player || player.isEnemy ||
+  if (!player || player.isEnemy || !isAmount(nextFactionId) ||
       factions.some(faction => faction.id >= nextFactionId)) {
     throw new Error('Некорректные идентификаторы наций.');
   }
@@ -214,10 +218,30 @@ function validateEntityShape(entity: unknown): asserts entity is Entity {
   else throw new Error('Неизвестный вид объекта.');
 }
 
-function validatePassenger(entity: Entity, scenario: SavedScenario): boolean {
-  if (entity.kind !== 'unit' || entity.transportId === undefined) return false;
+function validateEntityPlacement(entity: Entity): void {
+  if (entity.kind === 'unit') {
+    if (!canTraverseTerrain(entity.x, entity.y, entity.movementType)) {
+      throw new Error('Персонаж находится на недопустимой местности.');
+    }
+    return;
+  }
+  for (let x = entity.x; x < entity.x + entity.sizeTiles; x++) {
+    for (let y = entity.y; y < entity.y + entity.sizeTiles; y++) {
+      if (getTerrainAt(x, y) !== 'land') {
+        throw new Error('Здание находится на недопустимой местности.');
+      }
+    }
+  }
+}
 
-  const transport = scenario.entities.find(item => item.id === entity.transportId);
+function validatePassenger(entity: Entity, scenario: SavedScenario): boolean {
+  if (entity.kind !== 'unit' || entity.transportId === undefined) {
+    return false;
+  }
+
+  const transport = scenario.entities.find(
+    item => item.id === entity.transportId,
+  );
 
   if (!transport || transport.kind !== 'unit' ||
       transport.movementType !== 'water' ||
@@ -247,13 +271,11 @@ function validateEntities(scenario: SavedScenario): void {
 
     ids.add(entity.id);
 
-    if (validatePassenger(entity, scenario)) continue;
-
-    if (!validPlacementTerrain(entity)) {
-      throw new Error(entity.kind === 'unit'
-        ? 'Персонаж находится на недопустимой местности.'
-        : 'Здание находится на недопустимой местности.');
+    if (validatePassenger(entity, scenario)) {
+      continue;
     }
+
+    validateEntityPlacement(entity);
 
     if (!canAddEntity(entity, placed)) {
       throw new Error('Объекты пересекаются.');
@@ -265,22 +287,31 @@ function validateEntities(scenario: SavedScenario): void {
 
 function validateResources(scenario: SavedScenario): void {
   const { resourceSources, nationResourceStocks, factions, entities } = scenario;
+  if (!Array.isArray(resourceSources) || !isRecord(nationResourceStocks)) {
+    throw new Error('Некорректные данные ресурсов.');
+  }
   const ids = new Set(entities.map(entity => entity.id));
   const positions = new Set<string>();
   for (const source of resourceSources) {
-    if (ids.has(source.id) || getTerrainAt(source.x, source.y) !== 'land' ||
-        source.amount === 0) {
+    if (!isRecord(source) || !isText(source.id) || ids.has(source.id) ||
+        !resourceTypes.includes(source.type) || !Number.isInteger(source.x) ||
+        !Number.isInteger(source.y) || getTerrainAt(source.x, source.y) !== 'land' ||
+        !isAmount(source.amount) || source.amount === 0) {
       throw new Error('Некорректный источник ресурсов.');
     }
     const key = `${source.x}:${source.y}`;
-    const occupied = entities.some(entity => occupiesTile(entity, source.x, source.y));
+    const occupied = entities.some(entity => entity.kind === 'building'
+      ? buildingOccupiesTile(entity, source.x, source.y)
+      : entity.x === source.x && entity.y === source.y);
     if (occupied || positions.has(key)) throw new Error('Источник ресурсов пересекает объект.');
     ids.add(source.id);
     positions.add(key);
   }
   for (const faction of factions) {
     const stock = nationResourceStocks[faction.id];
-    if (!stock) throw new Error('Некорректные запасы нации.');
+    if (!isRecord(stock) || resourceTypes.some(type => !isAmount(stock[type]))) {
+      throw new Error('Некорректные запасы нации.');
+    }
   }
   for (const id of Object.keys(nationResourceStocks)) {
     if (!factions.some(faction => String(faction.id) === id)) {
@@ -293,11 +324,16 @@ function validateMapMemory(scenario: SavedScenario): void {
   const memory = scenario.factionMapMemory;
   if (memory === undefined) return;
 
-  if (!isRecord(memory)) throw new Error('Некорректная память карты.');
+  if (!isRecord(memory)) {
+    throw new Error('Некорректная память карты.');
+  }
 
   for (const [id, data] of Object.entries(memory)) {
-    const knownFaction = scenario.factions.some(faction => String(faction.id) === id);
-    if (!knownFaction || !isRecord(data) ||
+    const faction = scenario.factions.find(
+      faction => String(faction.id) === id,
+    );
+
+    if (!faction || !isRecord(data) ||
         !Array.isArray(data.tiles) ||
         data.tiles.length !== scenario.map.size ** 2 ||
         !data.tiles.every(tile => tile === 0 || tile === 1 || tile === 2) ||
@@ -347,7 +383,11 @@ function validateScenarioShape(data: unknown): asserts data is SavedScenario {
       throw new Error('Некорректная нация.');
     }
   }
-
+  for (const relation of Object.values(data.factionRelations)) {
+    if (relation !== 'allied' && relation !== 'rival') {
+      throw new Error('Некорректные отношения наций.');
+    }
+  }
   for (const source of data.resourceSources) {
     if (!isRecord(source) || !isText(source.id) || !isText(source.type) ||
         !hasKey(RESOURCE_NAMES, source.type) || !isInteger(source.x) ||
@@ -356,15 +396,15 @@ function validateScenarioShape(data: unknown): asserts data is SavedScenario {
     }
   }
   for (const stock of Object.values(data.nationResourceStocks)) {
-    if (!isRecord(stock) || RESOURCE_TYPES.some(type => !isAmount(stock[type])) ||
+    if (!isRecord(stock) || resourceTypes.some(type => !isAmount(stock[type])) ||
         Object.keys(stock).some(type => !hasKey(RESOURCE_NAMES, type))) {
       throw new Error('Некорректные запасы нации.');
     }
   }
 }
 
-function scenarioData(state: GameState): SavedScenario {
-  return {
+export function createSavedScenario(state: GameState): SavedScenario {
+  const scenario: SavedScenario = {
     version: SCENARIO_VERSION,
     map: state.map,
     entities: state.entities,
@@ -383,29 +423,27 @@ function scenarioData(state: GameState): SavedScenario {
       ),
     ),
   };
-}
-
-export function createSavedScenario(state: GameState): SavedScenario {
-  return JSON.parse(JSON.stringify(scenarioData(state)));
+  return JSON.parse(JSON.stringify(scenario));
 }
 
 export function serializeScenario(state: GameState): string {
-  return JSON.stringify(scenarioData(state), null, 2);
+  return JSON.stringify(createSavedScenario(state), null, 2);
 }
 
 export function parseScenario(text: string): SavedScenario {
   const data: unknown = JSON.parse(text);
-
+  
   validateScenarioShape(data);
-  validateFactions(data);
-  validateMapMemory(data);
+  const scenario = data;
+  validateFactions(scenario);
+  validateMapMemory(scenario);
   const previousMap = getActiveMap();
   try {
-    setActiveMap(data.map);
-    validateEntities(data);
-    validateResources(data);
+    setActiveMap(scenario.map);
+    validateEntities(scenario);
+    validateResources(scenario);
   } finally {
     setActiveMap(previousMap);
   }
-  return data;
+  return scenario;
 }

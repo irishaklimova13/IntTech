@@ -20,15 +20,6 @@ export const RESOURCE_NAMES: Readonly<Record<ResourceType, string>> = {
   gold: 'Золото',
 };
 
-export const RESOURCE_TYPES = Object.keys(RESOURCE_NAMES) as ResourceType[];
-
-export const RESOURCE_ICONS: Record<ResourceType, string> = {
-  wood: '🌲',
-  stone: '🪨',
-  ore: '⛏',
-  gold: '🟡',
-};
-
 export const createResourceStock = (): ResourceStock => ({
   wood: 0,
   stone: 0,
@@ -51,7 +42,9 @@ export const createResourceSource = (
 });
 
 export const takeResource = (source: ResourceSource, amount: number): number => {
-  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return 0;
+  }
 
   const extracted = Math.min(source.amount, Math.floor(amount));
   source.amount -= extracted;
@@ -67,7 +60,9 @@ export const addNationResource = (
   type: ResourceType,
   amount: number,
 ): void => {
-  if (!Number.isFinite(amount) || amount <= 0) return;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return;
+  }
 
   const stock = stocks[nationId] ?? createResourceStock();
   stocks[nationId] = stock;

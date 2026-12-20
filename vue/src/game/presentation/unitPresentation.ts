@@ -1,15 +1,6 @@
 import type { Unit } from '../entities/entities';
-export interface UnitPose {
-  moving: boolean;
-  phase: number;
-  facingX: number;
-  facingY: number;
-  direction: number
-}
-export function updateUnitPose(
-  unit: Unit,
-  previous: { x: number; y: number; path: unknown[] } | undefined,
-) {
+export interface UnitPose { moving: boolean; phase: number; facingX: number; facingY: number; direction: number }
+export function updateUnitPose(unit: Unit, previous: { x: number; y: number; path: unknown[] } | undefined) {
   const pose = unit.pose ?? { moving: false, phase: 0, facingX: 1, facingY: .5, direction: 1 };
   const dx = previous ? unit.x - previous.x : 0, dy = previous ? unit.y - previous.y : 0;
   const distance = Math.hypot(dx, dy);

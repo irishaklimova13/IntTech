@@ -56,13 +56,6 @@ export const isPointInsideBounds = (
   y >= bounds.minY &&
   y <= bounds.maxY;
 
-export const getTileIndex = (map: MapModel, x: number, y: number): number => {
-  const tileX = Math.round(x);
-  const tileY = Math.round(y);
-  if (!isPointInsideBounds(tileX, tileY, map.bounds)) return -1;
-  return (tileX - map.bounds.minX) * map.size + tileY - map.bounds.minY;
-};
-
 export const createMap = (
   sections: number = DEFAULT_SECTIONS,
   terrain: TerrainType = 'land',

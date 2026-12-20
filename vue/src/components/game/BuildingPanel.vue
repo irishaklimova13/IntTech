@@ -57,9 +57,47 @@ const emit = defineEmits<{
   position: relative;
 }
 
+.cmd-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 84px;
+  height: 62px;
+  padding: 6px 10px;
+  border: 1px solid #475569;
+  border-radius: 7px;
+  background: #2b3d54;
+  color: #f8fafc;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cmd-tile:hover:not(:disabled) {
+  border-color: #93c5fd;
+  background: #364b67;
+}
+
+.cmd-tile:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 .btn-build.active {
   border-color: #5eead4;
   background: #115e59;
+}
+
+.cmd-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.cmd-label {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .build-options {

@@ -1,11 +1,19 @@
 
-import { canTraverseTerrain, getTerrainAt } from '../map/terrain';
+import { canTraverseTerrain } from '../map/terrain';
 
-import type { Building, Entity, Unit } from '../entities/entities';
+import type {
+  Building,
+  Entity,
+  Unit,
+} from '../entities/entities';
 
-import { buildingFootprintsOverlap, distanceFromBuildingFootprint } from '../entities/buildings';
+import {
+  buildingFootprintsOverlap,
+  distanceFromBuildingFootprint,
+} from '../entities/buildings';
 
 const UNIT_SEPARATION = 0.8;
+const UNIT_BUILDING_SEPARATION = 0.8;
 const EPSILON = 0.0001;
 
 const COLLISION_PASSES = 3;
@@ -26,22 +34,38 @@ const distanceBetween = (
 ): number =>
   Math.hypot(first.x - second.x, first.y - second.y);
 
-const overlapsBuilding = (unit: Position, building: Building): boolean =>
-  distanceFromBuildingFootprint(unit.x, unit.y, building) < UNIT_SEPARATION - EPSILON;
+const overlapsBuilding = (
+  unit: Position,
+  building: Building,
+): boolean => {
+  const distance = distanceFromBuildingFootprint(
+    unit.x,
+    unit.y,
+    building,
+  );
+
+  return distance < UNIT_BUILDING_SEPARATION - EPSILON;
+};
 
 const entitiesOverlap = (
   first: Entity,
   second: Entity,
 ): boolean => {
-  if (isPassenger(first) || isPassenger(second)) return false;
+  if (isPassenger(first) || isPassenger(second)) {
+    return false;
+  }
 
   if (first.kind === 'building') {
-    if (second.kind === 'building') return buildingFootprintsOverlap(first, second);
+    if (second.kind === 'building') {
+      return buildingFootprintsOverlap(first, second);
+    }
 
     return overlapsBuilding(second, first);
   }
 
-  if (second.kind === 'building') return overlapsBuilding(first, second);
+  if (second.kind === 'building') {
+    return overlapsBuilding(first, second);
+  }
 
   return distanceBetween(first, second)
     < UNIT_SEPARATION - EPSILON;
@@ -74,31 +98,22 @@ const directionForPair = (
   };
 };
 
-export const canPlaceUnit = (
+const canPlaceUnit = (
   unit: Unit,
   x: number,
   y: number,
   entities: Entity[],
 ): boolean => {
-  if (!canTraverseTerrain(x, y, unit.movementType)) return false;
-  return entities.every(entity => {
-    if (entity.id === unit.id || isPassenger(entity)) return true;
-    const distance = entity.kind === 'building'
-      ? distanceFromBuildingFootprint(x, y, entity)
-      : Math.hypot(x - entity.x, y - entity.y);
-    return distance >= UNIT_SEPARATION - EPSILON;
-  });
-};
-
-// Editor and saved scenarios require solid land under the entire building.
-export const validPlacementTerrain = (entity: Entity): boolean => {
-  if (entity.kind === 'unit') return canTraverseTerrain(entity.x, entity.y, entity.movementType);
-  for (let x = entity.x; x < entity.x + entity.sizeTiles; x++) {
-    for (let y = entity.y; y < entity.y + entity.sizeTiles; y++) {
-      if (getTerrainAt(x, y) !== 'land') return false;
-    }
+  if (!canTraverseTerrain(x, y, unit.movementType)) {
+    return false;
   }
-  return true;
+
+  const candidate = { ...unit, x, y };
+
+  return entities.every((entity) =>
+    entity.id === unit.id ||
+    !entitiesOverlap(candidate, entity),
+  );
 };
 
 const canPlaceBuilding = (
@@ -111,7 +126,9 @@ const canPlaceBuilding = (
 
   for (let dx = 0; dx < building.sizeTiles; dx++) {
     for (let dy = 0; dy < building.sizeTiles; dy++) {
-      if (!canTraverseTerrain(x + dx, y + dy, 'land')) return false;
+      if (!canTraverseTerrain(x + dx, y + dy, 'land')) {
+        return false;
+      }
     }
   }
 
@@ -157,7 +174,9 @@ const resolveUnitCollision = (
   const dy = second.y - first.y;
   const distance = Math.hypot(dx, dy);
 
-  if (distance >= UNIT_SEPARATION) return;
+  if (distance >= UNIT_SEPARATION) {
+    return;
+  }
 
   const overlap = UNIT_SEPARATION - distance + EPSILON;
 
@@ -220,7 +239,9 @@ const resolveBuildingCollision = (
   second: Building,
   entities: Entity[],
 ): void => {
-  if (!buildingFootprintsOverlap(first, second)) return;
+  if (!buildingFootprintsOverlap(first, second)) {
+    return;
+  }
 
   const moving = first.path.length > 0 &&
     second.path.length === 0
@@ -258,13 +279,15 @@ const resolveUnitBuildingCollision = (
   building: Building,
   entities: Entity[],
 ): void => {
-  if (!overlapsBuilding(unit, building)) return;
+  if (!overlapsBuilding(unit, building)) {
+    return;
+  }
 
   const left = Math.round(building.x) - 0.5;
   const top = Math.round(building.y) - 0.5;
   const right = left + building.sizeTiles;
   const bottom = top + building.sizeTiles;
-  const margin = UNIT_SEPARATION + EPSILON;
+  const margin = UNIT_BUILDING_SEPARATION + EPSILON;
 
   const candidates = sortByDistance([
     { x: left - margin, y: unit.y },

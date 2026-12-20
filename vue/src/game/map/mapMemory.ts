@@ -78,11 +78,17 @@ const updateBuildingMemory = (
   }
 
   for (const entity of entities) {
-    if (entity.kind !== 'building') continue;
+    if (entity.kind !== 'building') {
+      continue;
+    }
 
-    if (entity.hp <= 0) continue;
+    if (entity.hp <= 0) {
+      continue;
+    }
 
-    if (!isBuildingVisible(map, visibility, entity)) continue;
+    if (!isBuildingVisible(map, visibility, entity)) {
+      continue;
+    }
 
     buildings[entity.id] = rememberBuilding(entity);
   }
