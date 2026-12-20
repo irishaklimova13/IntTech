@@ -33,6 +33,14 @@ export const BUILDING_TYPES: readonly BuildingType[] = [
     maxHp: 800,
     height3d: 32,
   },
+  {
+    id: 'market',
+    name: 'Рынок',
+    sizeTiles: 2,
+    color: '#b45309',
+    maxHp: 800,
+    height3d: 32,
+  },
 ];
 
 export const getBuildingType = (

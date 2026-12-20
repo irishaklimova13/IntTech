@@ -135,11 +135,9 @@ const singleEntity = computed(() =>
   props.entities.length === 1 ? props.entities[0] : null,
 );
 
-const weaponFor = (unit: Unit) => WEAPONS[unit.weapon ?? 'spear'];
-
 const entityName = (entity: Entity): string => {
   if (isWorker(entity)) return 'Рабочий';
-  if (entity.kind === 'unit') return weaponFor(entity).name;
+  if (entity.kind === 'unit') return WEAPONS[entity.weapon ?? 'spear'].name;
   return entity.spawnType === 'water' ? 'Причал' : entity.name;
 };
 
