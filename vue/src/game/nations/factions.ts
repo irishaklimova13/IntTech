@@ -67,15 +67,8 @@ const hueToHex = (hue: number): string => {
 
 const generateFactionColor = (id: FactionId): string => {
   const index = id - firstAdditionalFactionId;
-  const predefinedColor = additionalColors[index];
-
-  if (predefinedColor !== undefined) {
-    return predefinedColor;
-  }
-
-  const hue = (index * GOLDEN_ANGLE) % 360;
-
-  return hueToHex(hue);
+  return additionalColors[index] ??
+    hueToHex((index * GOLDEN_ANGLE) % 360);
 };
 
 export const createInitialFactions = () => ({

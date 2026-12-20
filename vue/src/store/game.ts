@@ -40,7 +40,11 @@ import {
   type FactionMapMemory,
 } from '../game/map/factionVisibility';
 import { createMapMemory } from '../game/map/mapMemory';
-import { createInitialFactions, factionTeamId } from '../game/nations/factions';
+import { createInitialFactions } from '../game/nations/factions';
+import {
+  updateLegacyTeam,
+  type DiplomacyEvent,
+} from '../game/diplomacy/events';
 import type { Faction, FactionChanges, FactionId } from '../game/nations/types';
 import {
   initializeFactionRelations,
@@ -152,16 +156,7 @@ export type GameEventPayload =
       type: 'RESOURCE_REMOVED';
       resourceId: string;
     }
-  | {
-      type: 'ALLIANCE_REQUESTED';
-      proposerId: FactionId;
-      recipientId: FactionId;
-    }
-  | {
-      type: 'RIVALRY_DECLARED';
-      proposerId: FactionId;
-      recipientId: FactionId;
-    };
+    | DiplomacyEvent;
 
 export type GameEvent = GameEventPayload & { id: number };
 
@@ -234,6 +229,23 @@ const refreshMapMemory = (state: GameState): void => {
   if (updated !== previous) {
     state.factionMapMemory = updated;
   }
+};
+const plannedEntities = (state: GameState): Entity[] => [
+  ...state.entities,
+  ...state.events.flatMap(event =>
+    event.type === 'ENTITY_ADDED' ? [event.entity] : []),
+];
+const syncFactionRelation = (
+  state: GameState,
+  first: FactionId,
+  second: FactionId,
+  relation: FactionRelation,
+): void => {
+  refreshMapMemory(state);
+  updateLegacyTeam(
+    plannedEntities(state),
+    state, state.playerFactionId, first, second, relation,
+  );
 };
 
 const resetMapMemory = (state: GameState): void => {
@@ -321,10 +333,26 @@ const game: Module<GameState, Record<string, unknown>> = {
 
     pendingEvents: (state) => state.events,
 
+    plannedEntities,
+
     selectedEntities: (state) =>
       state.entities.filter((entity) => entity.isSelected),
-  },
 
+    factionUnitCounts: (state): Record<FactionId, number> => {
+      const counts: Record<FactionId, number> = Object.fromEntries(
+        state.factions.map(({ id }) => [id, 0]),
+      );
+
+      for (const { kind, factionId } of state.entities) {
+        if (kind === 'unit' && factionId !== undefined &&
+            counts[factionId] !== undefined) {
+          counts[factionId]++;
+        }
+      }
+
+      return counts;
+    },
+  },
   mutations: {
     // Keep the placements and removals corresponding to registry changes.
     DISCARD_EVENTS(state) {
@@ -424,32 +452,14 @@ const game: Module<GameState, Record<string, unknown>> = {
       second: FactionId;
       relation: FactionRelation;
     }) {
-      const updated = setFactionRelation(
+      if (setFactionRelation(
         state.factionRelations,
         state.factions,
         first,
         second,
         relation,
-      );
-      if (!updated) return;
-
-      refreshMapMemory(state);
-
-      if (first === state.playerFactionId || second === state.playerFactionId) {
-        const otherId = first === state.playerFactionId ? second : first;
-        const other = state.factions.find((item) => item.id === otherId);
-        if (!other) return;
-
-        other.isEnemy = relation === 'rival';
-        const teamId = factionTeamId(other);
-        for (const entity of state.entities) {
-          if (entity.factionId === otherId) entity.groupId = teamId;
-        }
-        for (const event of state.events) {
-          if (event.type === 'ENTITY_ADDED' && event.entity.factionId === otherId) {
-            event.entity.groupId = teamId;
-          }
-        }
+      )) {
+        syncFactionRelation(state, first, second, relation);
       }
     },
 
@@ -457,30 +467,22 @@ const game: Module<GameState, Record<string, unknown>> = {
       id: FactionId;
       changes: FactionChanges;
     }) {
-      const faction = state.factions.find((item) => item.id === id);
+      const faction = state.factions.find(item => item.id === id);
       if (!faction || (id === state.playerFactionId && changes.isEnemy)) return;
 
       if (changes.name !== undefined) faction.name = changes.name;
       if (changes.isEnemy === undefined) return;
 
       faction.isEnemy = changes.isEnemy;
+      const relation = changes.isEnemy ? 'rival' : 'allied';
       setFactionRelation(
         state.factionRelations,
         state.factions,
         state.playerFactionId,
         id,
-        changes.isEnemy ? 'rival' : 'allied',
+        relation,
       );
-      refreshMapMemory(state);
-      const teamId = factionTeamId(faction);
-      for (const entity of state.entities) {
-        if (entity.factionId === id) entity.groupId = teamId;
-      }
-      for (const event of state.events) {
-        if (event.type === 'ENTITY_ADDED' && event.entity.factionId === id) {
-          event.entity.groupId = teamId;
-        }
-      }
+      syncFactionRelation(state, state.playerFactionId, id, relation);
     },
 
     REMOVE_FACTION(state, id: FactionId) {

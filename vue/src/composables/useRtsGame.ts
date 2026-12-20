@@ -320,27 +320,19 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   let scenarioAttackTimer = 0;
   let aiRecruitTimer = 0;
   const factionParticipantCount = computed(() => factions.value.length);
-  const factionUnitCounts = computed<Record<FactionId, number>>(() => {
-    const counts: Record<FactionId, number> = {};
-    for (const faction of factions.value) counts[faction.id] = 0;
-    for (const entity of entities.value) {
-      if (entity.kind !== 'unit') continue;
-      const factionId = entity.factionId;
-      if (factionId !== undefined &&
-        counts[factionId] !== undefined)
-        counts[factionId] += 1;
-    }
-    return counts;
-  });
+  const factionUnitCounts = computed<Record<FactionId, number>>(
+  () => store.getters['game/factionUnitCounts'],
+);
+  const selectedEntities = computed<Entity[]>(() =>
+    store.getters['game/selectedEntities']);
   const selectedUnits = computed(() =>
-    entities.value.filter(
-      (entity): entity is Unit => entity.kind === 'unit' && entity.isSelected,
-    ));
+    selectedEntities.value.filter(
+      (entity): entity is Unit => entity.kind === 'unit'));
   const effects = computed(() => gameState.value.effects);
   const combatVisuals = computed(() => gameState.value.combatVisuals);
   const selectedBuilding = computed(() =>
-    entities.value.find((entity): entity is Building =>
-      entity.kind === 'building' && entity.isSelected));
+    selectedEntities.value.find(
+      (entity): entity is Building => entity.kind === 'building'));
   const isOwnBuilding = (building: Building): boolean =>
     building.factionId !== undefined && building.factionId === playerFactionId.value;
   const canControlSelectedBuilding = computed(() => Boolean(
@@ -367,10 +359,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     ? producerCount(entities.value, selectedBuilding.value.id)
     : 0);
   const selectedBoat = computed(() =>
-    entities.value.find((entity): entity is Unit =>
-      entity.kind === 'unit' &&
-      entity.isSelected &&
-      entity.movementType === 'water'));
+    selectedUnits.value.find(unit => unit.movementType === 'water'));
   const passengerCount = computed(() => selectedBoat.value
     ? passengersOf(entities.value, selectedBoat.value.id).length
     : 0);
@@ -435,7 +424,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const viewportW = ref(0);
   const viewportH = ref(0);
   const mapTiles = computed(() => gameState.value.mapTiles);
-  const selectedEntities = computed(() => entities.value.filter(entity => entity.isSelected));
   const destroyEntity = (id: string): boolean => {
     const exists = entities.value.some((entity) => entity.id === id);
     if (!exists) {
@@ -1213,12 +1201,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return spawnCharacter('worker');
   };
 
-  const plannedEntities = (): Entity[] => [
-    ...entities.value,
-    ...gameState.value.events.flatMap(
-      (event) => event.type === 'ENTITY_ADDED' ? [event.entity] : [],
-    ),
-  ];
+  const plannedEntities = (): Entity[] =>
+  store.getters['game/plannedEntities'];
 
   const addFaction = () => {
     if (isEditing.value || gameStatus.value !== 'ready') return;
@@ -1234,16 +1218,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const updateFaction = (id: FactionId, changes: FactionChanges) => {
-    if (changes.isEnemy !== undefined && !canConfigureRelations.value) {
-      if (changes.name === undefined) return;
-      store.commit('game/UPDATE_FACTION', {
-        id,
-        changes: { name: changes.name },
-      });
-      return;
-    }
-    store.commit('game/UPDATE_FACTION', { id, changes });
-  };
+  if (changes.isEnemy !== undefined && !canConfigureRelations.value) {
+    if (changes.name === undefined) return;
+    changes = { name: changes.name };
+  }
+  store.commit('game/UPDATE_FACTION', { id, changes });
+};
 
   const canUseDiplomacy = computed(() =>
     !isEditing.value && gameStatus.value === 'running',
@@ -1253,17 +1233,22 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     gameState.value.diplomacyMessage,
   );
 
-  const proposeAlliance = (recipientId: FactionId): boolean => {
+  const changeDiplomacy = (
+    recipientId: FactionId,
+    relation: FactionRelation,
+  ): boolean => {
     if (!canUseDiplomacy.value) return false;
 
     const proposerId = playerFactionId.value;
+    const requiredRelation = relation === 'allied' ? 'rival' : 'allied';
 
-    if (getRelation(proposerId, recipientId) !== 'rival') {
+    if (proposerId === recipientId ||
+      getRelation(proposerId, recipientId) !== requiredRelation) {
       return false;
     }
 
     enqueue({
-      type: 'ALLIANCE_REQUESTED',
+      type: relation === 'allied' ? 'ALLIANCE_REQUESTED' : 'RIVALRY_DECLARED',
       proposerId,
       recipientId,
     });
@@ -1271,26 +1256,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return true;
   };
 
-  const declareRivalry = (recipientId: FactionId): boolean => {
-    if (!canUseDiplomacy.value) return false;
-
-    const proposerId = playerFactionId.value;
-
-    if (
-      proposerId === recipientId ||
-      getRelation(proposerId, recipientId) !== 'allied'
-    ) {
-      return false;
-    }
-
-    enqueue({
-      type: 'RIVALRY_DECLARED',
-      proposerId,
-      recipientId,
-    });
-
-    return true;
-  };
+  const proposeAlliance = (id: FactionId) => changeDiplomacy(id, 'allied');
+  const declareRivalry = (id: FactionId) => changeDiplomacy(id, 'rival');
 
   const removeFaction = (id: FactionId) => {
     if (isEditing.value || gameStatus.value !== 'ready') return;
