@@ -62,28 +62,34 @@ export const assignGathering = (worker: Unit, source: ResourceSource): boolean =
   return true;
 };
 
+const findBestPath = (
+  worker: Unit,
+  entities: Entity[],
+  findPath: FindPath,
+  candidates: PathNode[],
+  bestPath: PathNode[] | null = null,
+): PathNode[] | null => {
+  for (const point of candidates) {
+    const path = findPath(worker, point, entities);
+    if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
+      bestPath = path;
+    }
+  }
+  return bestPath;
+};
+
 const moveToResource = (
   worker: Unit,
   source: ResourceSource,
   entities: Entity[],
   findPath: FindPath,
 ): boolean => {
-  const candidates: PathNode[] = [
+  const bestPath = findBestPath(worker, entities, findPath, [
     { x: source.x - 1, y: source.y },
     { x: source.x + 1, y: source.y },
     { x: source.x, y: source.y - 1 },
     { x: source.x, y: source.y + 1 },
-  ];
-
-  let bestPath: PathNode[] | null = null;
-
-  for (const point of candidates) {
-    const path = findPath(worker, point, entities);
-
-    if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
-      bestPath = path;
-    }
-  }
+  ]);
 
   if (!bestPath) {
     return false;
@@ -129,13 +135,10 @@ const moveToWarehouse = (
       );
     }
 
-    for (const point of candidates) {
-      const path = findPath(worker, point, entities);
-
-      if (path.length > 0 && (!bestPath || path.length < bestPath.length)) {
-        bestPath = path;
-        bestWarehouseId = warehouse.id;
-      }
+    const path = findBestPath(worker, entities, findPath, candidates, bestPath);
+    if (path !== bestPath) {
+      bestPath = path;
+      bestWarehouseId = warehouse.id;
     }
   }
 
