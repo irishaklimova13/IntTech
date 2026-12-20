@@ -64,7 +64,6 @@ export const addNationResource = (
     return;
   }
 
-  const stock = stocks[nationId] ?? createResourceStock();
-  stocks[nationId] = stock;
+  const stock = (stocks[nationId] ??= createResourceStock());
   stock[type] += Math.floor(amount);
 };
