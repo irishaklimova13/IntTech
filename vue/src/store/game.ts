@@ -405,6 +405,23 @@ const game: Module<GameState, Record<string, unknown>> = {
       setActiveMap(state.map);
     },
 
+    EDITOR_BRIDGE(state, { x, y, enabled }: { x: number; y: number; enabled: boolean }) {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || state.events.length) return;
+      if (state.entities.some(entity => occupies(entity, x, y))) return;
+      if (state.resourceSources.some(item => item.x === x && item.y === y)) return;
+      const tile = state.map.tiles.find(item => item.x === x && item.y === y);
+      if (tile?.terrain !== 'water') return;
+
+      const matches = (bridge: { x: number; y: number }) => bridge.x === x && bridge.y === y;
+      if (state.map.bridges.some(matches) === enabled) return;
+
+      const bridges = enabled
+        ? [...state.map.bridges, { x, y }]
+        : state.map.bridges.filter(bridge => !matches(bridge));
+      state.map = { ...state.map, bridges };
+      setActiveMap(state.map);
+    },
+
     EDITOR_ENTITY(state, entity: Entity) {
       if (state.events.length || !validEditorEntity(state, entity)) return;
       const index = state.entities.findIndex(item => item.id === entity.id);

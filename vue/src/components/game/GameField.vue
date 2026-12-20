@@ -285,12 +285,14 @@ const gridStyle = computed(() => {
 
 const worldStyle = computed(() => ({ transform: `scale(${zoom.value})` }));
 
-const terrainViews = computed(() => mapTiles.value.map(tile => ({
-  ...tile,
-  visibility: props.game.tileVisibility(tile.x, tile.y),
-  color: props.game.tileVisibility(tile.x, tile.y) === TileVisibility.Unknown
-    ? '#16191d' : tileColor(tile.x, tile.y),
-})));
+const terrainViews = computed(() => mapTiles.value.map(tile => {
+  const visibility = props.game.tileVisibility(tile.x, tile.y);
+  return {
+    ...tile,
+    visibility,
+    color: visibility === TileVisibility.Unknown ? '#16191d' : tileColor(tile.x, tile.y),
+  };
+}));
 
 const terrainTileStyle = (
   x: number,
@@ -329,7 +331,7 @@ const resourceViews = computed(() => props.game.resourceSources.value
   })));
 
 const decoration = computed(() =>
-  mapTiles.value.length > 0 ? landscapeDecor() : []);
+  props.game.map.value.tiles.length > 0 ? landscapeDecor() : []);
 const decorViews = computed(() => decoration.value
   .filter(item => props.game.tileVisibility(item.x, item.y) === TileVisibility.Visible)
   .map((item) => ({
@@ -348,7 +350,6 @@ const rallyPointStyle = computed<CSSProperties>(() => ({
 }));
 
 const entityViews = computed(() => visibleEntities.value
-  .filter((entity) => entity.kind !== 'unit' || !entity.transportId)
   .map((ent) => {
     const offset = ent.kind === 'building' ? (ent.sizeTiles - 1) / 2 : 0;
     return { id: ent.id, ent, ...screenPosition(ent.x + offset, ent.y + offset) };
@@ -532,8 +533,9 @@ const paintAt = (point: { x: number; y: number }) => {
 
 const onMouseMove = (event: MouseEvent) => {
   const point = localCoordinates(event);
-  if (props.game.isEditing.value && props.game.editorTool.value === 'terrain' &&
-    pressedButton === 0 && (event.buttons & 1)) {
+  const tool = props.game.editorTool.value;
+  const painting = tool === 'terrain' || tool === 'bridge' || tool === 'removeBridge';
+  if (props.game.isEditing.value && painting && pressedButton === 0 && (event.buttons & 1)) {
     paintAt(point);
   }
   if (props.selectedBuildingType) {

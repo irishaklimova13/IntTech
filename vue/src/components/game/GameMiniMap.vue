@@ -6,13 +6,7 @@
     aria-label="Мини-карта"
     @click="centerCamera"
   >
-    <rect
-      :x="mapBounds.minX - 1"
-      :y="mapBounds.minY - 1"
-      :width="mapBounds.maxX - mapBounds.minX + 2"
-      :height="mapBounds.maxY - mapBounds.minY + 2"
-      class="map-background"
-    />
+    <rect v-bind="mapFrame" class="map-background" />
     <rect
       v-for="tile in mapTiles"
       :key="`${tile.x}:${tile.y}`"
@@ -69,31 +63,25 @@ const emit = defineEmits<{
 }>();
 
 const mapBounds = computed(() => {
+  // MapModel stores all cells in x/y order, including after loading a scenario.
   const first = props.mapTiles[0];
-  if (!first) {
-    return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-  }
-
-  const bounds = {
-    minX: first.x,
-    maxX: first.x,
-    minY: first.y,
-    maxY: first.y,
+  const last = props.mapTiles[props.mapTiles.length - 1];
+  return {
+    minX: first?.x ?? 0,
+    maxX: last?.x ?? 0,
+    minY: first?.y ?? 0,
+    maxY: last?.y ?? 0,
   };
+});
 
-  for (const tile of props.mapTiles) {
-    bounds.minX = Math.min(bounds.minX, tile.x);
-    bounds.maxX = Math.max(bounds.maxX, tile.x);
-    bounds.minY = Math.min(bounds.minY, tile.y);
-    bounds.maxY = Math.max(bounds.maxY, tile.y);
-  }
-
-  return bounds;
+const mapFrame = computed(() => {
+  const { minX, maxX, minY, maxY } = mapBounds.value;
+  return { x: minX - 1, y: minY - 1, width: maxX - minX + 2, height: maxY - minY + 2 };
 });
 
 const mapViewBox = computed(() => {
-  const { minX, maxX, minY, maxY } = mapBounds.value;
-  return `${minX - 1} ${minY - 1} ${maxX - minX + 2} ${maxY - minY + 2}`;
+  const { x, y, width, height } = mapFrame.value;
+  return `${x} ${y} ${width} ${height}`;
 });
 
 const tileClass = (tile: MapTile): string => {

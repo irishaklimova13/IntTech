@@ -111,14 +111,9 @@ const calculateSharedVisibility = (
 ): VisibilityMap => {
   const visibility = createVisibilityMap(map);
 
-  for (const faction of factions) {
-    if (!areFactionsAllied(relations, factions, factionId, faction.id)) {
-      continue;
-    }
-
-    const source = ownVisibility[faction.id];
-
-    if (source) {
+  for (const { id } of factions) {
+    const source = ownVisibility[id];
+    if (source && areFactionsAllied(relations, factions, factionId, id)) {
       mergeVisibility(visibility, source);
     }
   }
@@ -149,20 +144,12 @@ export const updateFactionMapMemory = (
   const signature = createSignature(factions, entities, relations);
   const cached = visibilityCache.get(previous);
 
-  if (
-    cached &&
-    cached.map === map &&
-    cached.signature === signature
-  ) {
+  if (cached && cached.map === map && cached.signature === signature) {
     return previous;
   }
 
   const memory: FactionMapMemory = {};
-  const ownVisibility = calculateOwnVisibility(
-    map,
-    factions,
-    entities,
-  );
+  const ownVisibility = calculateOwnVisibility(map, factions, entities);
 
   for (const { id } of factions) {
     const visibility = calculateSharedVisibility(
@@ -174,10 +161,7 @@ export const updateFactionMapMemory = (
     );
 
     const previousMemory = previous[id];
-
-    const validMemory =
-      previousMemory &&
-      previousMemory.tiles.length === map.size * map.size;
+    const validMemory = previousMemory && previousMemory.tiles.length === map.size * map.size;
 
     memory[id] = updateMapMemory(
       map,

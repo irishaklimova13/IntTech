@@ -1,6 +1,6 @@
 import type { Building, Entity } from '../entities/entities';
 import type { FactionId } from '../nations/types';
-import type { MapModel } from './mapModel';
+import { getMapTileIndex, isPointInsideBounds, type MapModel } from './mapModel';
 
 export enum TileVisibility {
   Unknown = 0,
@@ -34,22 +34,9 @@ export const getTileIndex = (
 ): number => {
   const tileX = Math.round(x);
   const tileY = Math.round(y);
-  const { minX, maxX, minY, maxY } = map.bounds;
+  if (!isPointInsideBounds(tileX, tileY, map.bounds)) return -1;
 
-  if (!Number.isFinite(tileX) || !Number.isFinite(tileY)) {
-    return -1;
-  }
-
-  if (
-    tileX < minX ||
-    tileX > maxX ||
-    tileY < minY ||
-    tileY > maxY
-  ) {
-    return -1;
-  }
-
-  return (tileX - minX) * map.size + tileY - minY;
+  return getMapTileIndex(map, tileX, tileY);
 };
 
 export const getTileVisibility = (
@@ -153,15 +140,8 @@ export const calculateVisibility = (
   const visibility = createVisibilityMap(map);
 
   for (const entity of entities) {
-    if (entity.factionId !== factionId) {
-      continue;
-    }
-
-    if (entity.hp <= 0) {
-      continue;
-    }
-
-    if (entity.kind === 'unit' && entity.transportId) {
+    if (entity.factionId !== factionId || entity.hp <= 0 ||
+        (entity.kind === 'unit' && entity.transportId)) {
       continue;
     }
 

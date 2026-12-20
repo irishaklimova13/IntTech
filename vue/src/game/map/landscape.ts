@@ -1,4 +1,5 @@
-import { getTerrainAt, getMapBounds, isBridgeTile } from './terrain';
+import { getActiveMap, getTerrainAt, getMapBounds, isBridgeTile } from './terrain';
+import type { MapCell } from './mapModel';
 
 const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const LAND_DECOR = ['grass', 'flowers', 'fern', 'bush'] as const;
@@ -32,20 +33,21 @@ export const tileColor = (x: number, y: number) => {
   return hasNeighborTerrain(x, y, 'water') ? shore[n % 3] : land[n % 5];
 };
 
-const addTileDecor = (decor: DecorItem[], x: number, y: number): void => {
+const addTileDecor = (decor: DecorItem[], { x, y, terrain }: MapCell): void => {
   const n = tileVariation(x, y);
-  const terrain = getTerrainAt(x, y);
-  const shore = hasNeighborTerrain(x, y, 'water');
 
-  if (isBridgeTile(x, y)) {
+  if (terrain === 'water' && isBridgeTile(x, y)) {
     decor.push({ id: `b${x}:${y}`, x, y, kind: 'bridge', variant: 0 });
   }
   if (terrain === 'water' && n % 3 === 0) {
     decor.push({ id: `w${x}:${y}`, x, y, kind: 'ripples', variant: n % 3 });
   }
-  if (terrain === 'land' && (shore || n % 7 === 0)) {
-    const kind = shore ? 'reeds' : LAND_DECOR[n % 4]!;
-    decor.push({ id: `g${x}:${y}`, x, y, kind, variant: n % 3 });
+  if (terrain === 'land') {
+    const shore = hasNeighborTerrain(x, y, 'water');
+    if (shore || n % 7 === 0) {
+      const kind = shore ? 'reeds' : LAND_DECOR[n % 4]!;
+      decor.push({ id: `g${x}:${y}`, x, y, kind, variant: n % 3 });
+    }
   }
 };
 
@@ -72,11 +74,8 @@ const addBorderTrees = (decor: DecorItem[]): void => {
 
 export function landscapeDecor(): DecorItem[] {
   const decor: DecorItem[] = [];
-  const { minX, maxX, minY, maxY } = getMapBounds();
-  for (let x = minX; x <= maxX; x++) {
-    for (let y = minY; y <= maxY; y++) {
-      addTileDecor(decor, x, y);
-    }
+  for (const tile of getActiveMap().tiles) {
+    addTileDecor(decor, tile);
   }
   addBorderTrees(decor);
   return decor;
