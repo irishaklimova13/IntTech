@@ -3,6 +3,7 @@ import type { TerrainType } from '../entities/entities';
 import type { Point } from '../movement/pathfinding';
 import {
   createMap,
+  getMapTileIndex,
   isPointInsideBounds,
   type MapModel,
   type MapBounds,
@@ -66,19 +67,10 @@ export const getTerrainAt = (
   x: number,
   y: number,
 ): TerrainType | null => {
-  if (isInsideMap(x, y) === false) {
-    return null;
-  }
+  if (!isInsideMap(x, y)) return null;
 
-  const tileX = Math.round(x);
-  const tileY = Math.round(y);
-  const { bounds, size, tiles } = activeMap;
-
-  const index =
-    (tileX - bounds.minX) * size +
-    (tileY - bounds.minY);
-
-  return tiles[index]?.terrain ?? null;
+  const index = getMapTileIndex(activeMap, Math.round(x), Math.round(y));
+  return activeMap.tiles[index]?.terrain ?? null;
 };
 
 export const isRiverTile = (x: number, y: number): boolean =>
@@ -201,9 +193,6 @@ const NEIGHBOURS = [
   { dx: 0, dy: -1 },
 ];
 
-const tileIndex = (map: MapModel, x: number, y: number): number =>
-  (x - map.bounds.minX) * map.size + (y - map.bounds.minY);
-
 /**
  * Flood fill of orthogonally joined tiles: a route never cuts a corner, so tiles
  * joined by a corner alone are as unreachable as tiles across water.
@@ -213,7 +202,7 @@ const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
   let region = 0;
 
   for (const tile of map.tiles) {
-    const entered = tileIndex(map, tile.x, tile.y);
+    const entered = getMapTileIndex(map, tile.x, tile.y);
 
     if (regions[entered] !== -1 || canTraverseTerrain(tile.x, tile.y, type) === false) {
       continue;
@@ -228,7 +217,7 @@ const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
       for (const { dx, dy } of NEIGHBOURS) {
         const nextX = from.x + dx;
         const nextY = from.y + dy;
-        const next = tileIndex(map, nextX, nextY);
+        const next = getMapTileIndex(map, nextX, nextY);
 
         if (regions[next] === -1 && canTraverseTerrain(nextX, nextY, type)) {
           regions[next] = region;
@@ -270,5 +259,5 @@ export const terrainRegion = (
     return -1;
   }
 
-  return regions[tileIndex(map, tileX, tileY)] ?? -1;
+  return regions[getMapTileIndex(map, tileX, tileY)] ?? -1;
 };

@@ -3,7 +3,9 @@ import type { MapModel } from '../map/mapModel';
 import type { GameState } from '../../store/game';
 import type { ResourceSource } from '../resources/resources';
 import { RESOURCE_NAMES } from '../resources/resources';
-import { createMapBounds, isValidSectionCount, SECTION_SIZE } from '../map/mapModel';
+import {
+  createMapBounds, getMapTileIndex, isPointInsideBounds, isValidSectionCount, SECTION_SIZE,
+} from '../map/mapModel';
 import { getActiveMap, setActiveMap, getTerrainAt, canTraverseTerrain } from '../map/terrain';
 import { buildingOccupiesTile, getBuildingType } from '../entities/buildings';
 import { canAddEntity } from '../movement/collision';
@@ -81,13 +83,12 @@ function validateMap(map: unknown): asserts map is MapModel {
   if (!Array.isArray(map.bridges)) throw new Error('Некорректный список мостов.');
   const bridges = new Set<string>();
   for (const bridge of map.bridges) {
-    if (!isRecord(bridge) || !isInteger(bridge.x) ||
-        !isInteger(bridge.y) || bridge.x < bounds.minX ||
-        bridge.x > bounds.maxX || bridge.y < bounds.minY || bridge.y > bounds.maxY) {
+    if (!isRecord(bridge) || !isInteger(bridge.x) || !isInteger(bridge.y) ||
+        !isPointInsideBounds(bridge.x, bridge.y, bounds)) {
       throw new Error('Некорректные координаты моста.');
     }
     const key = `${bridge.x}:${bridge.y}`;
-    const index = (bridge.x - bounds.minX) * size + bridge.y - bounds.minY;
+    const index = getMapTileIndex({ bounds, size }, bridge.x, bridge.y);
     if (bridges.has(key) || map.tiles[index]?.terrain !== 'water') {
       throw new Error('Некорректное расположение моста.');
     }
@@ -95,30 +96,23 @@ function validateMap(map: unknown): asserts map is MapModel {
   }
 }
 
+// Semantic checks follow validateScenarioShape in parseScenario.
 function validateFactions(scenario: SavedScenario): void {
   const { factions, playerFactionId, nextFactionId, factionRelations } = scenario;
-  if (!Array.isArray(factions) || !factions.length || !isRecord(factionRelations)) {
-    throw new Error('Некорректные данные наций.');
-  }
+  if (!factions.length) throw new Error('Некорректные данные наций.');
   const ids = new Set<number>();
-  for (const faction of factions) {
-    if (!isRecord(faction) || !isAmount(faction.id) || faction.id === 0 ||
-        ids.has(faction.id) || !isText(faction.name) || !isText(faction.color) ||
-        typeof faction.isEnemy !== 'boolean') {
-      throw new Error('Некорректная нация.');
-    }
-    ids.add(faction.id);
+  for (const { id } of factions) {
+    if (id === 0 || ids.has(id)) throw new Error('Некорректная нация.');
+    ids.add(id);
   }
   const player = factions.find(faction => faction.id === playerFactionId);
-  if (!player || player.isEnemy || !isAmount(nextFactionId) ||
-      factions.some(faction => faction.id >= nextFactionId)) {
+  if (!player || player.isEnemy || factions.some(faction => faction.id >= nextFactionId)) {
     throw new Error('Некорректные идентификаторы наций.');
   }
-  for (const [key, relation] of Object.entries(factionRelations)) {
+  for (const key of Object.keys(factionRelations)) {
     const [first, second] = key.split(':').map(Number);
     if (first === undefined || second === undefined || !ids.has(first) ||
-        !ids.has(second) || first >= second || key !== `${first}:${second}` ||
-        (relation !== 'allied' && relation !== 'rival')) {
+        !ids.has(second) || first >= second || key !== `${first}:${second}`) {
       throw new Error('Некорректные отношения наций.');
     }
   }
@@ -287,16 +281,11 @@ function validateEntities(scenario: SavedScenario): void {
 
 function validateResources(scenario: SavedScenario): void {
   const { resourceSources, nationResourceStocks, factions, entities } = scenario;
-  if (!Array.isArray(resourceSources) || !isRecord(nationResourceStocks)) {
-    throw new Error('Некорректные данные ресурсов.');
-  }
   const ids = new Set(entities.map(entity => entity.id));
   const positions = new Set<string>();
   for (const source of resourceSources) {
-    if (!isRecord(source) || !isText(source.id) || ids.has(source.id) ||
-        !resourceTypes.includes(source.type) || !Number.isInteger(source.x) ||
-        !Number.isInteger(source.y) || getTerrainAt(source.x, source.y) !== 'land' ||
-        !isAmount(source.amount) || source.amount === 0) {
+    if (ids.has(source.id) || source.amount === 0 ||
+        getTerrainAt(source.x, source.y) !== 'land') {
       throw new Error('Некорректный источник ресурсов.');
     }
     const key = `${source.x}:${source.y}`;
@@ -308,8 +297,7 @@ function validateResources(scenario: SavedScenario): void {
     positions.add(key);
   }
   for (const faction of factions) {
-    const stock = nationResourceStocks[faction.id];
-    if (!isRecord(stock) || resourceTypes.some(type => !isAmount(stock[type]))) {
+    if (!hasKey(nationResourceStocks, String(faction.id))) {
       throw new Error('Некорректные запасы нации.');
     }
   }
@@ -356,9 +344,10 @@ function validateMapMemory(scenario: SavedScenario): void {
       const bounds = scenario.map.bounds;
 
       if (!type || building.sizeTiles !== type.sizeTiles ||
-          building.x < bounds.minX || building.y < bounds.minY ||
-          building.x + building.sizeTiles - 1 > bounds.maxX ||
-          building.y + building.sizeTiles - 1 > bounds.maxY) {
+          !isPointInsideBounds(building.x, building.y, bounds) ||
+          !isPointInsideBounds(
+            building.x + building.sizeTiles - 1, building.y + building.sizeTiles - 1, bounds,
+          )) {
         throw new Error('Некорректное расположение запомненного здания.');
       }
     }
@@ -431,10 +420,8 @@ export function serializeScenario(state: GameState): string {
 }
 
 export function parseScenario(text: string): SavedScenario {
-  const data: unknown = JSON.parse(text);
-  
-  validateScenarioShape(data);
-  const scenario = data;
+  const scenario: unknown = JSON.parse(text);
+  validateScenarioShape(scenario);
   validateFactions(scenario);
   validateMapMemory(scenario);
   const previousMap = getActiveMap();

@@ -99,12 +99,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const memory = playerMapMemory.value;
     return memory ? getTileVisibility(map.value, memory.tiles, x, y) : TileVisibility.Unknown;
   };
-  const visibleEntities = computed(() => entities.value.filter(entity => {
-    if (entity.kind === 'unit' && entity.transportId) return false;
-    if (!fogEnabled.value) return true;
+  const visibleEntities = computed(() => {
+    if (!fogEnabled.value) {
+      return entities.value.filter(entity => entity.kind !== 'unit' || !entity.transportId);
+    }
     const memory = playerMapMemory.value;
-    return !!memory && isEntityVisible(map.value, memory.tiles, entity);
-  }));
+    if (!memory) return [];
+    return entities.value.filter(entity => isEntityVisible(map.value, memory.tiles, entity));
+  });
   const rememberedBuildings = computed(() => {
     const memory = playerMapMemory.value;
     if (!fogEnabled.value || !memory) return [];
@@ -116,7 +118,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     );
   });
   const terrainBrush = ref<TerrainType>('land');
-  type EditorTool = 'terrain' | 'unit' | 'building' | 'resource' | 'remove' | 'move' | 'edit';
+  type EditorTool = 'terrain' | 'bridge' | 'removeBridge' |
+    'unit' | 'building' | 'resource' | 'remove' | 'move' | 'edit';
   const editorTool = ref<EditorTool>('terrain');
   const editorFaction = ref<FactionId>(1);
   const editorUnit = ref<'worker' | 'spear' | 'bow' | 'harpoon'>('spear');
@@ -140,6 +143,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (!isEditing.value) return;
     store.commit('game/UPDATE_FACTION', { id: editorFaction.value, changes });
   };
+  const editorSelectedFaction = computed(() =>
+    factions.value.find(item => item.id === editorFaction.value));
   const editorSelectedEntity = computed(() =>
     entities.value.find(item => item.id === editorSelection.value));
   const editorSelectedResource = computed(() =>
@@ -158,7 +163,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
 
   const editorUpdateOwner = () => {
     const entity = editorSelectedEntity.value;
-    const faction = factions.value.find(item => item.id === editorFaction.value);
+    const faction = editorSelectedFaction.value;
     if (!isEditing.value || !entity || !faction) return;
 
     const candidate = { ...entity, color: faction.color };
@@ -174,9 +179,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     store.commit('game/EDITOR_RESOURCE', { ...source, amount });
   };
   const moveEditorObject = (x: number, y: number) => {
-    const id = editorSelection.value;
-    const entity = entities.value.find(item => item.id === id);
-    const resource = resourceSources.value.find(item => item.id === id);
+    const entity = editorSelectedEntity.value;
+    const resource = editorSelectedResource.value;
 
     if (entity) {
       store.commit('game/EDITOR_ENTITY', { ...entity, x, y });
@@ -185,8 +189,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       store.commit('game/EDITOR_RESOURCE', { ...resource, x, y });
     }
 
-    const moved = [...entities.value, ...resourceSources.value]
-      .find(item => item.id === id);
+    const moved = editorSelectedEntity.value ?? editorSelectedResource.value;
 
     if (moved?.x === x && moved.y === y) {
       editorSelection.value = null;
@@ -196,12 +199,15 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
+  const editorIdExists = (id: string): boolean =>
+    entities.value.some(item => item.id === id) ||
+    resourceSources.value.some(item => item.id === id);
+
   const placeEditorResource = (x: number, y: number) => {
     let id: string;
     do {
       id = `editor_resource_${++resourceSequence}`;
-    } while (resourceSources.value.some(item => item.id === id) ||
-      entities.value.some(item => item.id === id));
+    } while (editorIdExists(id));
     const source = createResourceSource(
       id, editorResource.value, x, y, editorAmount.value,
     );
@@ -214,7 +220,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   };
 
   const placeEditorEntity = (x: number, y: number) => {
-    const faction = factions.value.find(item => item.id === editorFaction.value);
+    const faction = editorSelectedFaction.value;
     if (!faction) return;
 
     let candidate: Entity;
@@ -232,8 +238,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         : createUnit(x, y, faction.color, terrain, { weapon: kind });
     }
 
-    if (entities.value.some(item => item.id === candidate.id) ||
-        resourceSources.value.some(item => item.id === candidate.id)) {
+    if (editorIdExists(candidate.id)) {
       editorMessage.value = 'Идентификатор занят. Повторите размещение.';
       return;
     }
@@ -256,15 +261,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     const tool = editorTool.value;
 
     editorMessage.value = '';
-
-    if (tool === 'terrain') {
-      if (object) {
-        editorMessage.value = 'Клетка занята.';
-      } else {
-        store.commit('game/PAINT_TERRAIN', { x, y, terrain: terrainBrush.value });
-      }
-      return;
-    }
 
     if (tool === 'edit') {
       editorSelection.value = object?.id ?? null;
@@ -295,7 +291,21 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       return;
     }
 
-    if (tool === 'resource') {
+    if (tool === 'terrain') {
+      store.commit('game/PAINT_TERRAIN', { x, y, terrain: terrainBrush.value });
+    } else if (tool === 'bridge' || tool === 'removeBridge') {
+      if (getTerrainAt(x, y) !== 'water') {
+        editorMessage.value = 'Мост можно разместить только на воде.';
+        return;
+      }
+
+      const enabled = tool === 'bridge';
+      store.commit('game/EDITOR_BRIDGE', { x, y, enabled });
+      const hasBridge = map.value.bridges.some(bridge => bridge.x === x && bridge.y === y);
+      if (hasBridge !== enabled) {
+        editorMessage.value = 'Не удалось изменить мост.';
+      }
+    } else if (tool === 'resource') {
       placeEditorResource(x, y);
     } else {
       placeEditorEntity(x, y);
@@ -1007,7 +1017,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     resetCamera();
   };
 
-  const openEditor = () => {
+  const resetEditorState = () => {
     isCustomScene.value = true;
     isEditing.value = true;
     gameStatus.value = 'ready';
@@ -1016,12 +1026,13 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     editorFaction.value = playerFactionId.value;
     editorTool.value = 'terrain';
     terrainBrush.value = 'land';
+  };
+
+  const openEditor = () => {
+    resetEditorState();
     editorMessage.value = '';
-
     store.commit('game/SET_SELECTION', []);
-
     resetSceneControls();
-
     gameMessage.value = 'Редактирование текущей карты.';
   };
 
@@ -1073,13 +1084,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       store.commit('game/LOAD_SCENARIO', scenario);
       store.commit('game/CONFIGURE_RANDOM', random);
       sceneInitialized = true;
-      isCustomScene.value = true;
-      isEditing.value = true;
-      gameStatus.value = 'ready';
-      editorSelection.value = null;
-      editorFaction.value = playerFactionId.value;
-      editorTool.value = 'terrain';
-      terrainBrush.value = 'land';
+      resetEditorState();
       resourceSequence = 0;
       store.commit('game/SET_SELECTION', []);
       resetSceneControls();
@@ -1402,7 +1407,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     saveScenario, loadScenario,
     editorTool, editorFaction, editorUnit, editorBuilding, editorResource,
     editorAmount, editorMessage, editorSelection, editorStock,
-    editorAddFaction, editorUpdateFaction, editorSelectedEntity, editorSelectedResource,
+    editorAddFaction, editorUpdateFaction, editorSelectedFaction,
+    editorSelectedEntity, editorSelectedResource,
     editorUpdateHealth, editorUpdateOwner, editorUpdateResource,
     viewportW, viewportH,
     entities, markers, mapTiles, effects, combatVisuals, selectedBuilding,
