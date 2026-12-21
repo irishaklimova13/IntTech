@@ -1202,11 +1202,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   );
 
   const exchangeAtMarket = (exchange: MarketExchange): string => {
-    const error = marketExchangeError(exchange);
+    const request = { ...exchange, id: `event-market-${gameState.value.nextEventId}` };
+    const error = marketExchangeError(request);
     if (error) return error;
     enqueue({
       type: 'MARKET_EXCHANGE_REQUESTED',
-      exchange,
+      exchange: request,
       factionId: playerFactionId.value,
     });
     return '';

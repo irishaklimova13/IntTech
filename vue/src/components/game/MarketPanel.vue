@@ -35,10 +35,6 @@
   </section>
 </template>
 
-<script lang="ts">
-let exchangeSequence = 0;
-</script>
-
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
@@ -92,7 +88,6 @@ const confirmExchange = () => {
   }
   const result = props.game.exchangeAtMarket({
     ...exchange.value,
-    id: `market-${++exchangeSequence}`,
   });
   if (result) {
     message.value = result;

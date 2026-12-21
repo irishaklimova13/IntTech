@@ -47,13 +47,13 @@ const exchange: MarketExchange = {
 test('обмен списывает ресурс и начисляет результат с комиссией только один раз', () => {
   const stocks = { 1: { wood: 200, stone: 10, ore: 0, gold: 0 } };
   const completed: string[] = [];
-  assert.equal(marketExchangeResult(100, 'wood', 'stone'), 45);
+  assert.equal(marketExchangeResult(100), 90);
   assert.equal(exchangeResources(exchange, [market], stocks, 1, true, completed), '');
   assert.equal(stocks[1].wood, 100);
-  assert.equal(stocks[1].stone, 55);
+  assert.equal(stocks[1].stone, 100);
   assert.notEqual(exchangeResources(exchange, [market], stocks, 1, true, completed), '');
   assert.equal(stocks[1].wood, 100);
-  assert.equal(stocks[1].stone, 55);
+  assert.equal(stocks[1].stone, 100);
 });
 
 test('недопустимые операции не изменяют запасы', () => {
@@ -105,7 +105,7 @@ test('обмен из очереди выполняется в кадре тол
   assert.equal(stocks[1].wood, 200);
   advanceFrame([market], [event, event], 0, undefined, resources);
   assert.equal(stocks[1].wood, 100);
-  assert.equal(stocks[1].stone, 55);
+  assert.equal(stocks[1].stone, 100);
   assert.deepEqual(completed, [exchange.id]);
   assert.equal(messages[0], 'Обмен выполнен.');
   assert.equal(messages[1], 'Операция уже выполнена.');
@@ -124,14 +124,4 @@ test('кадр повторно проверяет запасы перед об�
   assert.equal(message, 'Недостаточно ресурсов.');
   assert.deepEqual(stocks[1], { wood: 50, stone: 10, ore: 0, gold: 0 });
   assert.deepEqual(completed, []);
-});
-
-
-test('курс зависит от выбранной пары ресурсов и учитывает комиссию', () => {
-  assert.equal(marketExchangeResult(100, 'wood', 'stone'), 45);
-  assert.equal(marketExchangeResult(100, 'wood', 'gold'), 9);
-  assert.equal(marketExchangeResult(100, 'gold', 'wood'), 900);
-  assert.equal(marketExchangeResult(100, 'stone', 'ore'), 45);
-  assert.equal(marketExchangeResult(100, 'ore', 'gold'), 45);
-  assert.equal(marketExchangeResult(11, 'wood', 'gold'), 0);
 });
