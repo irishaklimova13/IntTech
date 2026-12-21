@@ -26,7 +26,7 @@
       </button>
     </div>
     <div class="market-details">
-      Курс: 1:{{ MARKET_RATE }} · Комиссия: {{ MARKET_COMMISSION * 100 }}% ·
+      Курс: 1:{{ MARKET_RATES[from][to] }} · Комиссия: {{ MARKET_COMMISSION * 100 }}% ·
       Получите: {{ received }}
     </div>
     <div v-if="message || error" class="market-message" role="status">
@@ -45,7 +45,7 @@ import type { useRtsGame } from '../../composables/useRtsGame';
 import type { ResourceType } from '../../game/entities/entities';
 import {
   MARKET_COMMISSION,
-  MARKET_RATE,
+  MARKET_RATES,
   marketExchangeResult,
 } from '../../game/resources/market';
 import { RESOURCE_NAMES } from '../../game/resources/resources';
@@ -70,7 +70,11 @@ const exchange = computed(() => ({
 const error = computed(() => props.game.marketExchangeError(exchange.value));
 const received = computed(() => {
   if (!Number.isSafeInteger(exchange.value.amount) || exchange.value.amount <= 0) return 0;
-  return marketExchangeResult(exchange.value.amount);
+  return marketExchangeResult(
+    exchange.value.amount,
+    exchange.value.from,
+    exchange.value.to,
+  );
 });
 
 watch([from, to, amount, () => props.marketId], () => { message.value = ''; }, {
