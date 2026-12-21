@@ -27,6 +27,8 @@ export interface SavedScenario {
   playerFactionId: GameState['playerFactionId'];
   nextFactionId: GameState['nextFactionId'];
   nationResourceStocks: GameState['nationResourceStocks'];
+  gatheredResources?: GameState['gatheredResources'];
+  destroyedObjects?: GameState['destroyedObjects'];
   factionMapMemory?: Record<string, {
     tiles: number[];
     buildings: MapMemory['buildings'];
@@ -390,6 +392,30 @@ function validateScenarioShape(data: unknown): asserts data is SavedScenario {
       throw new Error('Некорректные запасы нации.');
     }
   }
+  if (data.gatheredResources !== undefined) {
+    if (!isRecord(data.gatheredResources)) {
+      throw new Error('Некорректная статистика ресурсов.');
+    }
+    for (const stock of Object.values(data.gatheredResources)) {
+      if (
+        !isRecord(stock) ||
+        resourceTypes.some(type => !isAmount(stock[type])) ||
+        Object.keys(stock).some(type => !hasKey(RESOURCE_NAMES, type))
+      ) {
+        throw new Error('Некорректная статистика ресурсов.');
+      }
+    }
+  }
+  if (data.destroyedObjects !== undefined) {
+    if (!isRecord(data.destroyedObjects)) {
+      throw new Error('Некорректная статистика уничтожений.');
+    }
+    for (const counts of Object.values(data.destroyedObjects)) {
+      if (!isRecord(counts) || !isAmount(counts.units) || !isAmount(counts.buildings)) {
+        throw new Error('Некорректная статистика уничтожений.');
+      }
+    }
+  }
 }
 
 export function createSavedScenario(state: GameState): SavedScenario {
@@ -403,6 +429,8 @@ export function createSavedScenario(state: GameState): SavedScenario {
     playerFactionId: state.playerFactionId,
     nextFactionId: state.nextFactionId,
     nationResourceStocks: state.nationResourceStocks,
+    gatheredResources: state.gatheredResources,
+    destroyedObjects: state.destroyedObjects,
     factionMapMemory: Object.fromEntries(
       Object.entries(state.factionMapMemory).flatMap(([id, memory]) =>
         memory ? [[id, {

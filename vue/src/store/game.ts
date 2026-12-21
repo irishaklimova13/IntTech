@@ -634,6 +634,12 @@ const game: Module<GameState, Record<string, unknown>> = {
 
     CLEAR_ENTITIES: clearScene,
 
+    RESET_STATISTICS(state) {
+      state.gatheredResources = {};
+      state.destroyedObjects = {};
+      state.countedStatisticsEvents = [];
+    },
+
     RESET_GAME(state) {
       clearScene(state);
       Object.assign(state, createNationState());
@@ -668,6 +674,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.nextFactionId = scenario.nextFactionId;
 
       state.nationResourceStocks = scenario.nationResourceStocks;
+      state.gatheredResources = scenario.gatheredResources ?? {};
+      state.destroyedObjects = scenario.destroyedObjects ?? {};
       state.resourceSources = scenario.resourceSources;
       state.entities = entities;
 

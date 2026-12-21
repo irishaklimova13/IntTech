@@ -75,6 +75,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const entities = computed(() => gameState.value.entities);
   const resourceSources = computed(() => gameState.value.resourceSources);
   const nationResourceStocks = computed(() => gameState.value.nationResourceStocks);
+  const gatheredResources = computed(() => gameState.value.gatheredResources);
+  const destroyedObjects = computed(() => gameState.value.destroyedObjects);
 
   type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost' | 'draw';
   // Statuses which end the scenario: the queue is frozen and a restart is offered.
@@ -1348,6 +1350,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     // The loop freezes the queue once the outcome is known, so orders clicked on
     // the victory screen would otherwise hit the fresh scenario all at once.
     if (finishedStatuses.includes(gameStatus.value)) {
+      store.commit('game/RESET_STATISTICS');
       store.dispatch('game/discardEvents');
       factions.value.forEach(faction => {
         const occupied = plannedEntities();
@@ -1416,7 +1419,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     rememberedBuildings,
     canControlSelectedBuilding, canSpawnCombatFromSelected,
     canSpawnWorkerFromSelected, selectedAllowedWeapons,
-    resourceSources, nationResourceStocks, getResourceAt,
+    resourceSources, nationResourceStocks, gatheredResources, destroyedObjects, getResourceAt,
     economyMessage: computed(() => gameState.value.economyMessage),
     selectedProducerCount, PRODUCER_LIMIT,
     factions, factionRelations, playerFactionId, factionParticipantCount,

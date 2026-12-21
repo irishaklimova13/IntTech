@@ -139,6 +139,34 @@
   >
     {{ statusBanner }}
   </div>
+
+  <section
+    v-if="game.isGameOver.value"
+    class="session-statistics"
+    aria-label="Статистика сеанса"
+  >
+    <h2>Статистика сеанса</h2>
+    <div
+      v-for="faction in game.factions.value"
+      :key="faction.id"
+      class="statistics-faction"
+    >
+      <strong>{{ faction.name }}</strong>
+      <div
+        v-for="resource in resourceTypes"
+        :key="resource"
+      >
+        {{ RESOURCE_NAMES[resource] }}:
+        {{ game.gatheredResources.value[faction.id]?.[resource] ?? 0 }}
+      </div>
+      <div>
+        Уничтожено персонажей: {{ game.destroyedObjects.value[faction.id]?.units ?? 0 }}
+      </div>
+      <div>
+        Уничтожено зданий: {{ game.destroyedObjects.value[faction.id]?.buildings ?? 0 }}
+      </div>
+    </div>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -456,6 +484,28 @@ const toggleFactionRole = (factionId: FactionId) => {
   white-space: nowrap;
   pointer-events: none;
   transform: translateX(-50%);
+}
+
+.session-statistics {
+  position: absolute;
+  top: 90px;
+  right: 20px;
+  z-index: 20;
+  max-height: 65vh;
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+}
+
+.session-statistics h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.statistics-faction {
+  margin-top: 12px;
 }
 
 .message-won {
