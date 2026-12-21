@@ -69,7 +69,12 @@ const exchange = computed(() => ({
 }));
 const error = computed(() => props.game.marketExchangeError(exchange.value));
 const received = computed(() => {
-  if (!Number.isSafeInteger(exchange.value.amount) || exchange.value.amount <= 0) return 0;
+  if (
+    !Number.isSafeInteger(exchange.value.amount) ||
+    exchange.value.amount <= 0
+  ) {
+    return 0;
+  }
   return marketExchangeResult(
     exchange.value.amount,
     exchange.value.from,
@@ -82,7 +87,9 @@ watch([from, to, amount, () => props.marketId], () => { message.value = ''; }, {
 });
 
 const confirmExchange = () => {
-  if (error.value) return;
+  if (error.value) {
+    return;
+  }
   const result = props.game.exchangeAtMarket({
     ...exchange.value,
     id: `market-${++exchangeSequence}`,

@@ -61,6 +61,7 @@ interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
   gatheredResources?: NationResourceStocks;
+  destroyedObjects?: Partial<Record<FactionId, { units: number; buildings: number }>>;
   countedStatisticsEvents?: number[];
   createEvent?: (payload: GameEventPayload) => GameEvent;
   report?: (message: string) => void;
@@ -762,6 +763,27 @@ const applyEvents = (
 ): void => {
   for (const event of events) {
     switch (event.type) {
+      case 'OBJECT_DESTROYED': {
+        if (
+          !resources?.destroyedObjects ||
+          !resources.countedStatisticsEvents ||
+          resources.countedStatisticsEvents.includes(event.id)
+        ) {
+          break;
+        }
+
+        const counts = resources.destroyedObjects[event.factionId] ??= {
+          units: 0,
+          buildings: 0,
+        };
+        if (event.kind === 'unit') {
+          counts.units++;
+        } else {
+          counts.buildings++;
+        }
+        resources.countedStatisticsEvents.push(event.id);
+        break;
+      }
       case 'RESOURCE_GATHERED': {
         if (
           !resources?.gatheredResources ||
@@ -784,7 +806,13 @@ const applyEvents = (
         break;
       }
       case 'MARKET_EXCHANGE_REQUESTED': {
-        if (!resources?.completedMarketExchanges || resources.playerFactionId === undefined) break;
+        if (
+          !resources?.completedMarketExchanges ||
+          resources.playerFactionId === undefined
+        ) {
+          break;
+        }
+
         const message = exchangeResources(
           event.exchange,
           entities,
@@ -1315,7 +1343,22 @@ export const advanceFrame = (
 
   // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
+  const destroyedEvents: GameEvent[] = [];
+  combat?.setOnDestroyed((attacker, target) => {
+    if (attacker.factionId === undefined || !resources?.createEvent) {
+      return;
+    }
+
+    destroyedEvents.push(
+      resources.createEvent({
+        type: 'OBJECT_DESTROYED',
+        factionId: attacker.factionId,
+        kind: target.kind,
+      }),
+    );
+  });
   combat?.tick(dt, resources?.autoCombat ?? true);
+  applyEvents(entities, destroyedEvents, combat, resources);
   if (resources) {
     const gatheredEvents: GameEvent[] = [];
     updateGathering(

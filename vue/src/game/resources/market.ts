@@ -32,30 +32,58 @@ export const validateMarketExchange = (
   canCommand: boolean,
   completed: string[],
 ): string => {
-  if (!canCommand) return 'Обмен недоступен в текущем состоянии игры.';
-  if (!exchange.id || completed.includes(exchange.id)) return 'Операция уже выполнена.';
+  if (!canCommand) {
+    return 'Обмен недоступен в текущем состоянии игры.';
+  }
+  if (
+    !exchange.id ||
+    completed.includes(exchange.id)
+  ) {
+    return 'Операция уже выполнена.';
+  }
 
   const market = entities.find(entity => entity.id === exchange.marketId);
-  if (!market || market.kind !== 'building' || market.typeId !== 'market' || market.hp <= 0) {
+  if (
+    !market ||
+    market.kind !== 'building' ||
+    market.typeId !== 'market' ||
+    market.hp <= 0
+  ) {
     return 'Выберите действующий рынок.';
   }
-  if (market.factionId !== playerId) return 'Нельзя торговать на чужом рынке.';
+  if (market.factionId !== playerId) {
+    return 'Нельзя торговать на чужом рынке.';
+  }
   if (
     !Object.prototype.hasOwnProperty.call(RESOURCE_NAMES, exchange.from) ||
     !Object.prototype.hasOwnProperty.call(RESOURCE_NAMES, exchange.to)
   ) {
     return 'Выберите существующие ресурсы.';
   }
-  if (exchange.from === exchange.to) return 'Выберите разные ресурсы.';
-  if (!Number.isSafeInteger(exchange.amount) || exchange.amount <= 0) {
+  if (exchange.from === exchange.to) {
+    return 'Выберите разные ресурсы.';
+  }
+  if (
+    !Number.isSafeInteger(exchange.amount) ||
+    exchange.amount <= 0
+  ) {
     return 'Введите положительное целое количество ресурсов.';
   }
   const received = marketExchangeResult(exchange.amount, exchange.from, exchange.to);
-  if (received < 1) return 'Количество слишком мало для обмена.';
+  if (received < 1) {
+    return 'Количество слишком мало для обмена.';
+  }
   const stock = stocks[playerId];
-  if (!stock || !Number.isSafeInteger(stock[exchange.from]) ||
-    stock[exchange.from] < exchange.amount) return 'Недостаточно ресурсов.';
-  if (!Number.isSafeInteger(stock[exchange.to] + received)) return 'Превышен лимит ресурсов.';
+  if (
+    !stock ||
+    !Number.isSafeInteger(stock[exchange.from]) ||
+    stock[exchange.from] < exchange.amount
+  ) {
+    return 'Недостаточно ресурсов.';
+  }
+  if (!Number.isSafeInteger(stock[exchange.to] + received)) {
+    return 'Превышен лимит ресурсов.';
+  }
 
   return '';
 };
@@ -69,12 +97,21 @@ export const exchangeResources = (
   completed: string[],
 ): string => {
   const error = validateMarketExchange(
-    exchange, entities, stocks, playerId, canCommand, completed,
+    exchange,
+    entities,
+    stocks,
+    playerId,
+    canCommand,
+    completed,
   );
-  if (error) return error;
+  if (error) {
+    return error;
+  }
 
   const stock = stocks[playerId];
-  if (!stock) return 'Недостаточно ресурсов.';
+  if (!stock) {
+    return 'Недостаточно ресурсов.';
+  }
   stock[exchange.from] -= exchange.amount;
   stock[exchange.to] += marketExchangeResult(exchange.amount, exchange.from, exchange.to);
   completed.push(exchange.id);

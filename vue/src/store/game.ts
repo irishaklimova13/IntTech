@@ -145,6 +145,11 @@ export type GameEventPayload =
       queued?: boolean;
     }
   | {
+      type: 'OBJECT_DESTROYED';
+      factionId: FactionId;
+      kind: 'unit' | 'building';
+    }
+  | {
       type: 'RESOURCE_GATHERED';
       factionId: FactionId;
       resourceType: ResourceType;
@@ -191,6 +196,7 @@ export interface GameState {
   resourceSources: ResourceSource[];
   nationResourceStocks: NationResourceStocks;
   gatheredResources: NationResourceStocks;
+  destroyedObjects: Partial<Record<FactionId, { units: number; buildings: number }>>;
   countedStatisticsEvents: number[];
   economyMessage: string;
   diplomacyMessage: string;
@@ -277,6 +283,7 @@ const clearScene = (state: GameState) => {
   state.diplomacyMessage = '';
   state.nationResourceStocks = {};
   state.gatheredResources = {};
+  state.destroyedObjects = {};
   state.countedStatisticsEvents = [];
   state.events = [];
   state.completedMarketExchanges = [];
@@ -328,6 +335,7 @@ const game: Module<GameState, Record<string, unknown>> = {
       entities: [],
       resourceSources: [],
       gatheredResources: {},
+      destroyedObjects: {},
       countedStatisticsEvents: [],
       economyMessage: '',
       diplomacyMessage: '',
@@ -597,6 +605,7 @@ const game: Module<GameState, Record<string, unknown>> = {
           sources: state.resourceSources,
           stocks: state.nationResourceStocks,
           gatheredResources: state.gatheredResources,
+          destroyedObjects: state.destroyedObjects,
           countedStatisticsEvents: state.countedStatisticsEvents,
           createEvent: (payload: GameEventPayload) => ({
             ...payload,
