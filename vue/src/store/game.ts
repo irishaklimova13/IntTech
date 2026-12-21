@@ -655,6 +655,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.nextFactionId = scenario.nextFactionId;
 
       state.nationResourceStocks = scenario.nationResourceStocks;
+      state.gatheredResources = scenario.gatheredResources ?? {};
+      state.destroyedObjects = scenario.destroyedObjects ?? {};
       state.resourceSources = scenario.resourceSources;
       state.entities = entities;
 
