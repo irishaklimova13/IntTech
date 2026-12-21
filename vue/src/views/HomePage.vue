@@ -2,7 +2,7 @@
   <div class="rts-container">
     <div class="editor-switch">
       <button v-if="!game.isEditing.value" @click="openEditor">Редактор карт</button>
-      <MapEditor v-else :game="game" @close="closeEditor" />
+      <MapEditor v-else :game="game" @close="confirmStandardMap" />
     </div>
     <GameControls v-if="!game.isEditing.value" :game="game" />
 
@@ -12,6 +12,12 @@
         :game="game"
         :selected-building-type="selectedBuildingType"
         @cancel-building="cancelBuilding"
+      />
+      <OutcomeDialog
+        v-if="game.isGameOver.value"
+        :game="game"
+        @new-map="confirmNewMap"
+        @standard="confirmStandardMap"
       />
     </div>
 
@@ -36,6 +42,7 @@ import { BUILDING_TYPES } from '../game/entities/buildings';
 import BottomCommandBar from '../components/game/BottomCommandBar.vue';
 import GameControls from '../components/game/GameControls.vue';
 import GameField from '../components/game/GameField.vue';
+import OutcomeDialog from '../components/game/OutcomeDialog.vue';
 import ScenarioPanel from '../components/game/ScenarioPanel.vue';
 
 const game = useRtsGame();
@@ -61,7 +68,13 @@ const openEditor = () => {
   game.openEditor();
 };
 
-const closeEditor = () => {
+const confirmNewMap = () => {
+  if (window.confirm('Заменить текущую карту новой?')) {
+    game.createCustomScene(game.map.value.sections);
+  }
+};
+
+const confirmStandardMap = () => {
   if (window.confirm('Вернуться к стандартной карте? Изменения будут потеряны.')) {
     game.loadStandardScene();
   }

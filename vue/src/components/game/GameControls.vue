@@ -33,12 +33,12 @@
       </span>
 
       <button
-        v-if="canStartScenario"
+        v-if="game.gameStatus.value === 'ready'"
         class="btn-start"
         type="button"
         @click="game.startScenario"
       >
-        {{ startButtonLabel }}
+        ▶ Старт
       </button>
 
       <button
@@ -188,13 +188,6 @@ const scenarioTimeLabel = computed(() => {
   const seconds = (totalSeconds % 60).toString().padStart(2, '0');
   return `${minutes}:${seconds}`;
 });
-
-const canStartScenario = computed(() =>
-  props.game.gameStatus.value === 'ready' || props.game.isGameOver.value);
-
-const startButtonLabel = computed(() =>
-  props.game.gameStatus.value === 'ready' ? '▶ Старт' : '↻ Заново',
-);
 
 const canTogglePause = computed(() => {
   const status = props.game.gameStatus.value;

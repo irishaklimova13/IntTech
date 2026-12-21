@@ -1333,6 +1333,10 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return true;
   };
 
+  // Field of the running scenario, kept so a replay begins from the same
+  // position instead of patching what survived the previous round.
+  let scenarioOpening = '';
+
   const startScenario = () => {
     if (isCustomScene.value) {
       if (!isEditing.value) return;
@@ -1342,40 +1346,17 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       }
       isEditing.value = false;
     }
-    // Preserve the editor scene when starting/restarting a scenario.
-    // If a faction has no surviving units, restore its starting squad near its
-    // base.
-    // The loop freezes the queue once the outcome is known, so orders clicked on
-    // the victory screen would otherwise hit the fresh scenario all at once.
-    if (finishedStatuses.includes(gameStatus.value)) {
-      store.dispatch('game/discardEvents');
-      factions.value.forEach(faction => {
-        const occupied = plannedEntities();
-        const hasLivingUnit = occupied.some(entity =>
-          entity.kind === 'unit' &&
-          entity.factionId === faction.id);
-        if (hasLivingUnit) return;
-        const base = occupied.find((entity): entity is Building =>
-          entity.kind === 'building' && entity.factionId === faction.id);
-        const origin = base
-          ? { x: base.x + 1, y: base.y + 1 }
-          : { x: faction.id % 2 ? -5 : 5, y: 0 };
-        for (let index = 0; index < 2; index++) {
-          const unit = findFactionUnit(
-            faction,
-            { x: origin.x + index, y: origin.y + 1 },
-            occupied,
-          );
-          if (!unit) continue;
-          occupied.push(unit);
-          enqueue({ type: 'ENTITY_ADDED', entity: unit });
-        }
-      });
+
+    // Reloading the stored copy wipes the event queue as well, so orders made
+    // on the ending screen cannot leak into the new round.
+    if (!isGameOver.value) {
+      scenarioOpening = serializeScenario(gameState.value);
+    } else if (scenarioOpening) {
+      store.commit('game/LOAD_SCENARIO', parseScenario(scenarioOpening));
+      store.commit('game/CONFIGURE_RANDOM', random);
     }
-    scenarioTime.value = 0;
-    scenarioAttackTimer = 0;
-    aiRecruitTimer = 0;
-    factionPlacementMessage.value = '';
+
+    resetSceneControls();
     gameStatus.value = 'running';
     gameMessage.value = 'Уничтожьте отряды и постройки противника. Пробел — пауза.';
   };

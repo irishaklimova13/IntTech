@@ -94,7 +94,6 @@ export type GameEventPayload =
   | {
       type: 'ENTITY_REMOVED';
       entityId: string;
-      factionRemoval?: true;
     }
   | {
       type: 'DAMAGE_REQUESTED';
@@ -363,14 +362,6 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
   },
   mutations: {
-    // Keep the placements and removals corresponding to registry changes.
-    DISCARD_EVENTS(state) {
-      state.events = state.events.filter((event) => {
-        if (event.type === 'ENTITY_REMOVED') return event.factionRemoval === true;
-        return event.type === 'ENTITY_ADDED' && event.placement === 'factionBase';
-      });
-    },
-
     SET_MAP(state, map: MapModel) {
       if (
         state.entities.length > 0 ||
@@ -535,11 +526,7 @@ const game: Module<GameState, Record<string, unknown>> = {
         return !targetsOwnedEntity(event, ownedEntityIds);
       });
       for (const entity of ownedEntities) {
-        enqueueEvent(state, {
-          type: 'ENTITY_REMOVED',
-          entityId: entity.id,
-          factionRemoval: true,
-        });
+        enqueueEvent(state, { type: 'ENTITY_REMOVED', entityId: entity.id });
       }
       refreshMapMemory(state);
     },
@@ -667,10 +654,6 @@ const game: Module<GameState, Record<string, unknown>> = {
   },
 
   actions: {
-    discardEvents({ commit }) {
-      commit('DISCARD_EVENTS');
-    },
-
     enqueueEvent({ commit }, payload: GameEventPayload) {
       commit('ENQUEUE_EVENT', payload);
     },
