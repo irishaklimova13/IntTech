@@ -5,7 +5,7 @@ import {
   spendCost,
 } from '../resources/costs';
 import { defaultWeapon } from '../combat/weapons';
-import type { GameEvent } from '../../store/game';
+import type { GameEvent, GameEventPayload } from '../../store/game';
 
 import {
   canTraverseTerrain,
@@ -48,7 +48,11 @@ import {
 import { findPath } from '../movement/pathfinding';
 import { updateUnitPose } from '../presentation/unitPresentation';
 import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
-import type { ResourceSource, NationResourceStocks } from '../resources/resources';
+import {
+  addNationResource,
+  type ResourceSource,
+  type NationResourceStocks,
+} from '../resources/resources';
 import type { FactionId } from '../nations/types';
 import { applyDiplomacyEvent } from '../diplomacy/events';
 import { exchangeResources } from '../resources/market';
@@ -56,6 +60,9 @@ import { exchangeResources } from '../resources/market';
 interface FrameResources {
   sources: ResourceSource[];
   stocks: NationResourceStocks;
+  gatheredResources?: NationResourceStocks;
+  countedStatisticsEvents?: number[];
+  createEvent?: (payload: GameEventPayload) => GameEvent;
   report?: (message: string) => void;
   reportDiplomacy?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
@@ -755,6 +762,27 @@ const applyEvents = (
 ): void => {
   for (const event of events) {
     switch (event.type) {
+      case 'RESOURCE_GATHERED': {
+        if (
+          !resources?.gatheredResources ||
+          !resources.countedStatisticsEvents
+        ) {
+          break;
+        }
+
+        if (resources.countedStatisticsEvents.includes(event.id)) {
+          break;
+        }
+
+        addNationResource(
+          resources.gatheredResources,
+          event.factionId,
+          event.resourceType,
+          event.amount,
+        );
+        resources.countedStatisticsEvents.push(event.id);
+        break;
+      }
       case 'MARKET_EXCHANGE_REQUESTED': {
         if (!resources?.completedMarketExchanges || resources.playerFactionId === undefined) break;
         const message = exchangeResources(
@@ -1289,6 +1317,7 @@ export const advanceFrame = (
   updateTransports(entities, combat, resources?.diplomacy);
   combat?.tick(dt, resources?.autoCombat ?? true);
   if (resources) {
+    const gatheredEvents: GameEvent[] = [];
     updateGathering(
       entities,
       resources.sources,
@@ -1296,7 +1325,22 @@ export const advanceFrame = (
       dt,
       findUnitPath,
       resources.factionIds,
+      (factionId, resourceType, amount) => {
+        if (!resources.createEvent) {
+          return;
+        }
+
+        gatheredEvents.push(
+          resources.createEvent({
+            type: 'RESOURCE_GATHERED',
+            factionId,
+            resourceType,
+            amount,
+          }),
+        );
+      },
     );
+    applyEvents(entities, gatheredEvents, combat, resources);
   }
   advanceMovement(entities, dt, combat);
   resolveEntityCollisions(entities);

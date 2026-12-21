@@ -144,6 +144,12 @@ export type GameEventPayload =
       queued?: boolean;
     }
   | {
+      type: 'RESOURCE_GATHERED';
+      factionId: FactionId;
+      resourceType: ResourceType;
+      amount: number;
+    }
+  | {
       type: 'GATHER_REQUESTED';
       entityId: string;
       resourceId: string;
@@ -183,6 +189,8 @@ export interface GameState {
   entities: Entity[];
   resourceSources: ResourceSource[];
   nationResourceStocks: NationResourceStocks;
+  gatheredResources: NationResourceStocks;
+  countedStatisticsEvents: number[];
   economyMessage: string;
   diplomacyMessage: string;
   events: GameEvent[];
@@ -267,6 +275,8 @@ const clearScene = (state: GameState) => {
   state.economyMessage = '';
   state.diplomacyMessage = '';
   state.nationResourceStocks = {};
+  state.gatheredResources = {};
+  state.countedStatisticsEvents = [];
   state.events = [];
   state.completedMarketExchanges = [];
   resetMapMemory(state);
@@ -316,6 +326,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       factionMapMemory: createFactionMapMemory(map, nations.factions),
       entities: [],
       resourceSources: [],
+      gatheredResources: {},
+      countedStatisticsEvents: [],
       economyMessage: '',
       diplomacyMessage: '',
       events: [],
@@ -571,6 +583,12 @@ const game: Module<GameState, Record<string, unknown>> = {
         {
           sources: state.resourceSources,
           stocks: state.nationResourceStocks,
+          gatheredResources: state.gatheredResources,
+          countedStatisticsEvents: state.countedStatisticsEvents,
+          createEvent: (payload: GameEventPayload) => ({
+            ...payload,
+            id: state.nextEventId++,
+          }),
           report: (message: string) => {
             state.economyMessage = message;
           },
