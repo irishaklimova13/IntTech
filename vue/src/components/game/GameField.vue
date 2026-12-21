@@ -335,9 +335,9 @@ const decoration = computed(() =>
 const decorViews = computed(() => decoration.value
   .filter(item => props.game.tileVisibility(item.x, item.y) === TileVisibility.Visible)
   .map((item) => ({
-  ...item,
-  ...screenPosition(item.x, item.y),
-})));
+    ...item,
+    ...screenPosition(item.x, item.y),
+  })));
 
 const rallyView = computed(() => {
   const point = selectedBuilding.value?.rallyPoint;
@@ -388,22 +388,22 @@ const combatVisualViews = computed(() => combatVisuals.value
     props.game.tileVisibility(visual.fromX ?? visual.x, visual.fromY ?? visual.y) ===
       TileVisibility.Visible)
   .map((visual) => {
-  const position = screenPosition(visual.x, visual.y);
-  const from = worldToIso(
-    visual.fromX ?? visual.x,
-    visual.fromY ?? visual.y,
-  );
-  const target = worldToIso(visual.x, visual.y);
-  const progress = 1 - visual.ttl / visual.duration;
-  return {
-    ...visual,
-    ...position,
-    arrowX: (from.x - target.x) * (1 - progress),
-    arrowY: (from.y - target.y) * (1 - progress),
-    arrowAngle: Math.atan2(target.y - from.y, target.x - from.x)
-      * 180 / Math.PI,
-  };
-}));
+    const position = screenPosition(visual.x, visual.y);
+    const from = worldToIso(
+      visual.fromX ?? visual.x,
+      visual.fromY ?? visual.y,
+    );
+    const target = worldToIso(visual.x, visual.y);
+    const progress = 1 - visual.ttl / visual.duration;
+    return {
+      ...visual,
+      ...position,
+      arrowX: (from.x - target.x) * (1 - progress),
+      arrowY: (from.y - target.y) * (1 - progress),
+      arrowAngle: Math.atan2(target.y - from.y, target.x - from.x)
+        * 180 / Math.PI,
+    };
+  }));
 
 type CombatVisualView = CombatVisual & {
   left: number;
@@ -526,9 +526,14 @@ const onMouseDown = (event: MouseEvent) => {
   }
 };
 
-const paintAt = (point: { x: number; y: number }) => {
+const tileAt = (point: { x: number; y: number }) => {
   const world = props.game.screenToWorld(point.x, point.y);
-  props.game.paintTerrain(Math.round(world.x), Math.round(world.y));
+  return { x: Math.round(world.x), y: Math.round(world.y) };
+};
+
+const paintAt = (point: { x: number; y: number }) => {
+  const tile = tileAt(point);
+  props.game.paintTerrain(tile.x, tile.y);
 };
 
 const onMouseMove = (event: MouseEvent) => {
@@ -539,8 +544,7 @@ const onMouseMove = (event: MouseEvent) => {
     paintAt(point);
   }
   if (props.selectedBuildingType) {
-    const world = props.game.screenToWorld(point.x, point.y);
-    previewTile.value = { x: Math.round(world.x), y: Math.round(world.y) };
+    previewTile.value = tileAt(point);
   }
   if (isSelecting.value) selectionEnd.value = point;
   if (pressedButton === 1) props.game.movePan(point.x, point.y);
@@ -548,12 +552,8 @@ const onMouseMove = (event: MouseEvent) => {
 
 const buildAt = (point: { x: number; y: number }) => {
   if (!props.selectedBuildingType) return;
-  const world = props.game.screenToWorld(point.x, point.y);
-  props.game.placeBuilding(
-    props.selectedBuildingType,
-    Math.round(world.x),
-    Math.round(world.y),
-  );
+  const tile = tileAt(point);
+  props.game.placeBuilding(props.selectedBuildingType, tile.x, tile.y);
 };
 
 const finishSelection = (event: MouseEvent, point: { x: number; y: number }) => {
