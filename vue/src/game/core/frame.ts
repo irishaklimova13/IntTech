@@ -787,12 +787,9 @@ const applyEvents = (
       case 'RESOURCE_GATHERED': {
         if (
           !resources?.gatheredResources ||
-          !resources.countedStatisticsEvents
+          !resources.countedStatisticsEvents ||
+          resources.countedStatisticsEvents.includes(event.id)
         ) {
-          break;
-        }
-
-        if (resources.countedStatisticsEvents.includes(event.id)) {
           break;
         }
 
@@ -1335,6 +1332,7 @@ export const advanceFrame = (
 
   // Process all pending game events.
   applyEvents(entities, pendingEvents, combat, resources);
+  let processedEvents = pendingEvents.length;
 
   const dt = Math.max(
     0,
@@ -1343,13 +1341,12 @@ export const advanceFrame = (
 
   // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
-  const destroyedEvents: GameEvent[] = [];
   combat?.setOnDestroyed((attacker, target) => {
     if (attacker.factionId === undefined || !resources?.createEvent) {
       return;
     }
 
-    destroyedEvents.push(
+    pendingEvents.push(
       resources.createEvent({
         type: 'OBJECT_DESTROYED',
         factionId: attacker.factionId,
@@ -1358,9 +1355,9 @@ export const advanceFrame = (
     );
   });
   combat?.tick(dt, resources?.autoCombat ?? true);
-  applyEvents(entities, destroyedEvents, combat, resources);
+  applyEvents(entities, pendingEvents.slice(processedEvents), combat, resources);
+  processedEvents = pendingEvents.length;
   if (resources) {
-    const gatheredEvents: GameEvent[] = [];
     updateGathering(
       entities,
       resources.sources,
@@ -1373,7 +1370,7 @@ export const advanceFrame = (
           return;
         }
 
-        gatheredEvents.push(
+        pendingEvents.push(
           resources.createEvent({
             type: 'RESOURCE_GATHERED',
             factionId,
@@ -1383,7 +1380,7 @@ export const advanceFrame = (
         );
       },
     );
-    applyEvents(entities, gatheredEvents, combat, resources);
+    applyEvents(entities, pendingEvents.slice(processedEvents), combat, resources);
   }
   advanceMovement(entities, dt, combat);
   resolveEntityCollisions(entities);

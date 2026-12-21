@@ -38,6 +38,7 @@
     "src/**/*.ts",
     "src/**/*.js",
     "src/**/*.vue",
+    "*.test.ts",
     "vite.config.ts"
   ],
   "exclude": [

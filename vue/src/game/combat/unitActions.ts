@@ -71,6 +71,20 @@ interface MedicineState {
   pending: boolean;
 }
 
+export interface CombatSnapshot {
+  medicines: [string, MedicineState][];
+  orders: [string, AttackOrder][];
+  slots: [string, { targetId: string; point: Point }][];
+  ultimateCooldowns: [string, number][];
+  cooldowns: [string, number][];
+  disengaged: [string, number][];
+  marches: [string, Point][];
+  peaceful: [string, Point][];
+  ignored: [string, number][];
+  clock: number;
+  scanIn: number;
+}
+
 interface CombatImpact {
   attacker: Unit;
   target: Entity;
@@ -788,6 +802,37 @@ export function createUnitActions(
   };
 
   return {
+    saveState: (): CombatSnapshot => structuredClone({
+      medicines: [...medicines],
+      orders: [...orders],
+      slots: [...slots],
+      ultimateCooldowns: [...ultimateCooldowns],
+      cooldowns: [...cooldowns],
+      disengaged: [...disengaged],
+      marches: [...marches],
+      peaceful: [...peaceful],
+      ignored: [...ignored],
+      clock,
+      scanIn,
+    }),
+    loadState: (snapshot: CombatSnapshot) => {
+      const state = structuredClone(snapshot);
+      const restore = <T>(map: Map<string, T>, entries: [string, T][]) => {
+        map.clear();
+        for (const [key, value] of entries) map.set(key, value);
+      };
+      restore(medicines, state.medicines);
+      restore(orders, state.orders);
+      restore(slots, state.slots);
+      restore(ultimateCooldowns, state.ultimateCooldowns);
+      restore(cooldowns, state.cooldowns);
+      restore(disengaged, state.disengaged);
+      restore(marches, state.marches);
+      restore(peaceful, state.peaceful);
+      restore(ignored, state.ignored);
+      clock = state.clock;
+      scanIn = state.scanIn;
+    },
     attack,
     attackMove,
     move,

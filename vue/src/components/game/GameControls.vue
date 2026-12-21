@@ -82,6 +82,22 @@
             <button
               class="popover-btn"
               type="button"
+              :disabled="!canTogglePause"
+              @click="game.saveGame"
+            >
+              Сохранить игру
+            </button>
+            <label class="popover-btn load-game">
+              Загрузить игру
+              <input
+                type="file"
+                accept=".json,application/json"
+                @change="loadGameFile"
+              >
+            </label>
+            <button
+              class="popover-btn"
+              type="button"
               @click="game.resetCamera"
             >
               Центрировать камеру
@@ -211,6 +227,15 @@ const formationLabel = computed(() =>
 
 const toggleLooseFormation = () => {
   props.game.looseFormation.value = !props.game.looseFormation.value;
+};
+
+const loadGameFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!window.confirm('Заменить текущую игру сохранённой?')) return;
+  await props.game.loadGame(file);
 };
 </script>
 
@@ -404,6 +429,15 @@ const toggleLooseFormation = () => {
 .popover-btn:hover {
   border-color: #94a3b8;
   background: #3e4f66;
+}
+
+.popover-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.load-game input {
+  display: none;
 }
 
 .popover-btn.pressed {
