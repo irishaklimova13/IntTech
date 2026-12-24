@@ -94,7 +94,6 @@ export type GameEventPayload =
   | {
       type: 'ENTITY_REMOVED';
       entityId: string;
-      factionRemoval?: true;
     }
   | {
       type: 'DAMAGE_REQUESTED';
@@ -145,6 +144,17 @@ export type GameEventPayload =
       queued?: boolean;
     }
   | {
+      type: 'OBJECT_DESTROYED';
+      factionId: FactionId;
+      kind: 'unit' | 'building';
+    }
+  | {
+      type: 'RESOURCE_GATHERED';
+      factionId: FactionId;
+      resourceType: ResourceType;
+      amount: number;
+    }
+  | {
       type: 'GATHER_REQUESTED';
       entityId: string;
       resourceId: string;
@@ -184,6 +194,9 @@ export interface GameState {
   entities: Entity[];
   resourceSources: ResourceSource[];
   nationResourceStocks: NationResourceStocks;
+  gatheredResources: NationResourceStocks;
+  destroyedObjects: Partial<Record<FactionId, { units: number; buildings: number }>>;
+  countedStatisticsEvents: number[];
   economyMessage: string;
   diplomacyMessage: string;
   events: GameEvent[];
@@ -268,6 +281,9 @@ const clearScene = (state: GameState) => {
   state.economyMessage = '';
   state.diplomacyMessage = '';
   state.nationResourceStocks = {};
+  state.gatheredResources = {};
+  state.destroyedObjects = {};
+  state.countedStatisticsEvents = [];
   state.events = [];
   state.completedMarketExchanges = [];
   resetMapMemory(state);
@@ -317,6 +333,9 @@ const game: Module<GameState, Record<string, unknown>> = {
       factionMapMemory: createFactionMapMemory(map, nations.factions),
       entities: [],
       resourceSources: [],
+      gatheredResources: {},
+      destroyedObjects: {},
+      countedStatisticsEvents: [],
       economyMessage: '',
       diplomacyMessage: '',
       events: [],
@@ -363,14 +382,6 @@ const game: Module<GameState, Record<string, unknown>> = {
     },
   },
   mutations: {
-    // Keep the placements and removals corresponding to registry changes.
-    DISCARD_EVENTS(state) {
-      state.events = state.events.filter((event) => {
-        if (event.type === 'ENTITY_REMOVED') return event.factionRemoval === true;
-        return event.type === 'ENTITY_ADDED' && event.placement === 'factionBase';
-      });
-    },
-
     SET_MAP(state, map: MapModel) {
       if (
         state.entities.length > 0 ||
@@ -535,11 +546,7 @@ const game: Module<GameState, Record<string, unknown>> = {
         return !targetsOwnedEntity(event, ownedEntityIds);
       });
       for (const entity of ownedEntities) {
-        enqueueEvent(state, {
-          type: 'ENTITY_REMOVED',
-          entityId: entity.id,
-          factionRemoval: true,
-        });
+        enqueueEvent(state, { type: 'ENTITY_REMOVED', entityId: entity.id });
       }
       refreshMapMemory(state);
     },
@@ -584,6 +591,13 @@ const game: Module<GameState, Record<string, unknown>> = {
         {
           sources: state.resourceSources,
           stocks: state.nationResourceStocks,
+          gatheredResources: state.gatheredResources,
+          destroyedObjects: state.destroyedObjects,
+          countedStatisticsEvents: state.countedStatisticsEvents,
+          createEvent: (payload: GameEventPayload) => ({
+            ...payload,
+            id: state.nextEventId++,
+          }),
           report: (message: string) => {
             state.economyMessage = message;
           },
@@ -641,6 +655,8 @@ const game: Module<GameState, Record<string, unknown>> = {
       state.nextFactionId = scenario.nextFactionId;
 
       state.nationResourceStocks = scenario.nationResourceStocks;
+      state.gatheredResources = scenario.gatheredResources ?? {};
+      state.destroyedObjects = scenario.destroyedObjects ?? {};
       state.resourceSources = scenario.resourceSources;
       state.entities = entities;
 
@@ -667,10 +683,6 @@ const game: Module<GameState, Record<string, unknown>> = {
   },
 
   actions: {
-    discardEvents({ commit }) {
-      commit('DISCARD_EVENTS');
-    },
-
     enqueueEvent({ commit }, payload: GameEventPayload) {
       commit('ENQUEUE_EVENT', payload);
     },

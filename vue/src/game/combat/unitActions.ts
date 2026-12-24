@@ -140,6 +140,7 @@ export function createUnitActions(
 ) {
   let entities = initialEntities;
   let diplomacy = initialDiplomacy;
+  let onDestroyed: (attacker: Entity, target: Entity) => void = () => {};
 
   const medicines = new Map<string, MedicineState>();
   const orders = new Map<string, AttackOrder>();
@@ -719,7 +720,11 @@ export function createUnitActions(
         });
       }
 
+      const wasAlive = target.hp > 0;
       target.hp = Math.max(0, target.hp - damage);
+      if (wasAlive && target.hp === 0) {
+        onDestroyed(attacker, target);
+      }
       effect(target.id).hit = HIT_EFFECT_DURATION;
 
       if (damage > 0 && target.kind === 'unit') {
@@ -792,6 +797,9 @@ export function createUnitActions(
       cancel(unit);
       disengaged.delete(unit.id);
       unit.stance = 'hold';
+    },
+    setOnDestroyed: (handler: (attacker: Entity, target: Entity) => void) => {
+      onDestroyed = handler;
     },
     setEntities: (next: Entity[]) => {
       entities = next;

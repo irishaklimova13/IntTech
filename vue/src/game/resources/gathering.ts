@@ -17,6 +17,7 @@ import {
 } from './resources';
 import { getNationWarehouses, isWarehouse } from './warehouses';
 import type { FactionId } from '../nations/types';
+import type { ResourceType } from '../entities/entities';
 import { distanceFromBuildingFootprint } from '../entities/buildings';
 
 type FindPath = (
@@ -158,6 +159,7 @@ export const updateGathering = (
   deltaSeconds: number,
   findPath: FindPath,
   factionIds?: ReadonlySet<FactionId>,
+  onGathered?: (factionId: FactionId, type: ResourceType, amount: number) => void,
 ): void => {
   if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
     return;
@@ -238,6 +240,10 @@ export const updateGathering = (
 
           if (amount <= 0) {
             break;
+          }
+
+          if (worker.factionId !== undefined) {
+            onGathered?.(worker.factionId, source.type, amount);
           }
 
           data.cargo.resourceType = source.type;

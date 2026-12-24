@@ -20,7 +20,11 @@ import {
   type CombatDiplomacy,
 } from '../game/combat/unitActions';
 import { createTargetSelector } from '../game/scenarios/targetSelection';
-import { parseScenario, serializeScenario } from '../game/scenarios/savedScenario';
+import {
+  parseScenario,
+  restoreScenario,
+  serializeScenario,
+} from '../game/scenarios/savedScenario';
 import {
   getFactionRelation,
   type FactionRelation,
@@ -75,6 +79,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const entities = computed(() => gameState.value.entities);
   const resourceSources = computed(() => gameState.value.resourceSources);
   const nationResourceStocks = computed(() => gameState.value.nationResourceStocks);
+  const gatheredResources = computed(() => gameState.value.gatheredResources);
+  const destroyedObjects = computed(() => gameState.value.destroyedObjects);
 
   type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost' | 'draw';
   // Statuses which end the scenario: the queue is frozen and a restart is offered.
@@ -1333,49 +1339,31 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return true;
   };
 
+  // Opening of the round kept as text: LOAD_SCENARIO adopts the objects it is
+  // given, so every replay gets its own copy of the field.
+  let scenarioOpening = '';
+
   const startScenario = () => {
-    if (isCustomScene.value) {
-      if (!isEditing.value) return;
+    // Only leaving the editor needs a checked map; a finished scenario is
+    // replayed from its opening snapshot.
+    if (isCustomScene.value && isEditing.value) {
       if (!entities.value.some(isPlayerEntity)) {
         gameMessage.value = 'Добавьте объекты игрока перед запуском.';
         return;
       }
       isEditing.value = false;
     }
-    // Preserve the editor scene when starting/restarting a scenario.
-    // If a faction has no surviving units, restore its starting squad near its
-    // base.
-    // The loop freezes the queue once the outcome is known, so orders clicked on
-    // the victory screen would otherwise hit the fresh scenario all at once.
-    if (finishedStatuses.includes(gameStatus.value)) {
-      store.dispatch('game/discardEvents');
-      factions.value.forEach(faction => {
-        const occupied = plannedEntities();
-        const hasLivingUnit = occupied.some(entity =>
-          entity.kind === 'unit' &&
-          entity.factionId === faction.id);
-        if (hasLivingUnit) return;
-        const base = occupied.find((entity): entity is Building =>
-          entity.kind === 'building' && entity.factionId === faction.id);
-        const origin = base
-          ? { x: base.x + 1, y: base.y + 1 }
-          : { x: faction.id % 2 ? -5 : 5, y: 0 };
-        for (let index = 0; index < 2; index++) {
-          const unit = findFactionUnit(
-            faction,
-            { x: origin.x + index, y: origin.y + 1 },
-            occupied,
-          );
-          if (!unit) continue;
-          occupied.push(unit);
-          enqueue({ type: 'ENTITY_ADDED', entity: unit });
-        }
-      });
+
+    // Reloading the stored copy wipes the event queue as well, so orders made
+    // on the ending screen cannot leak into the new round.
+    if (!isGameOver.value) {
+      scenarioOpening = serializeScenario(gameState.value);
+    } else if (scenarioOpening) {
+      store.commit('game/LOAD_SCENARIO', restoreScenario(scenarioOpening));
+      store.commit('game/CONFIGURE_RANDOM', random);
     }
-    scenarioTime.value = 0;
-    scenarioAttackTimer = 0;
-    aiRecruitTimer = 0;
-    factionPlacementMessage.value = '';
+
+    resetSceneControls();
     gameStatus.value = 'running';
     gameMessage.value = 'Уничтожьте отряды и постройки противника. Пробел — пауза.';
   };
@@ -1416,7 +1404,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     rememberedBuildings,
     canControlSelectedBuilding, canSpawnCombatFromSelected,
     canSpawnWorkerFromSelected, selectedAllowedWeapons,
-    resourceSources, nationResourceStocks, getResourceAt,
+    resourceSources, nationResourceStocks, gatheredResources, destroyedObjects, getResourceAt,
     economyMessage: computed(() => gameState.value.economyMessage),
     selectedProducerCount, PRODUCER_LIMIT,
     factions, factionRelations, playerFactionId, factionParticipantCount,
