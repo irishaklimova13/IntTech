@@ -43,6 +43,7 @@ import {
   spawnFromBuilding,
   type CombatDiplomacy,
   type createUnitActions,
+  type TargetVisibility,
 } from '../combat/unitActions';
 
 import { findPath } from '../movement/pathfinding';
@@ -70,6 +71,7 @@ interface FrameResources {
   playerFactionId?: FactionId;
   completedMarketExchanges?: string[];
   diplomacy?: CombatDiplomacy;
+  canSeeTarget?: TargetVisibility;
   autoCombat?: boolean;
 }
 
@@ -1332,6 +1334,7 @@ export const advanceFrame = (
 
   combat?.setEntities(entities);
   combat?.setDiplomacy(resources?.diplomacy);
+  combat?.setVisibility(resources?.canSeeTarget);
 
   // Process all pending game events.
   applyEvents(entities, pendingEvents, combat, resources);

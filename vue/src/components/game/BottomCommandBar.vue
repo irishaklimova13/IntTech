@@ -40,7 +40,9 @@
                   :key="weapon"
                   :value="weapon"
                 >
-                  {{ WEAPONS[weapon].name }} — {{ formatCost(UNIT_COSTS[weapon]) }}
+                  {{ WEAPONS[weapon].name }} ({{
+                    WEAPONS[weapon].combatType === 'ranged' ? 'дальний' : 'ближний'
+                  }}) — {{ formatCost(UNIT_COSTS[weapon]) }}
                 </option>
               </select>
 

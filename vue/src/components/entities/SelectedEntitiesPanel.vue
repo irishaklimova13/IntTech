@@ -67,6 +67,7 @@
         v-else-if="singleEntity.kind === 'unit'"
         class="stat-detail"
       >
+        {{ combatTypeLabel(singleEntity) }} ·
         Сила: {{ singleEntity.strength }} · Дальн.: {{ singleEntity.attackRange }} ·
         Атака/с: {{ singleEntity.attackSpeed }} · Скор.: {{ singleEntity.movementSpeed }}
       </div>
@@ -115,7 +116,11 @@ import {
   type Entity,
   type Unit,
 } from '../../game/entities/entities';
-import { WEAPONS } from '../../game/combat/weapons';
+import {
+  COMBAT_TYPE_LABELS,
+  getCombatType,
+  WEAPONS,
+} from '../../game/combat/weapons';
 import { WORKER_CARGO_CAPACITY } from '../../game/entities/unitTypes';
 import { RESOURCE_NAMES } from '../../game/resources/resources';
 
@@ -134,6 +139,9 @@ const emit = defineEmits<{
 const singleEntity = computed(() =>
   props.entities.length === 1 ? props.entities[0] : null,
 );
+
+const combatTypeLabel = (unit: Unit): string =>
+  COMBAT_TYPE_LABELS[getCombatType(unit.weapon)];
 
 const entityName = (entity: Entity): string => {
   if (isWorker(entity)) return 'Рабочий';
