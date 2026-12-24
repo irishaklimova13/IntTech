@@ -9,6 +9,7 @@ import {
   restoreEntityCharacteristics,
   updateEntityIdCounter,
   type Entity,
+  type Unit,
   type UnitRole,
   type TerrainType,
   type ResourceType,
@@ -35,6 +36,7 @@ import {
 } from '../game/map/terrain';
 
 import type { MapModel } from '../game/map/mapModel';
+import { isEntityVisible } from '../game/map/visibility';
 import {
   createFactionMapMemory,
   updateFactionMapMemory,
@@ -578,6 +580,14 @@ const game: Module<GameState, Record<string, unknown>> = {
 
       runtime.visuals.tick(dt);
 
+      const canSeeTarget = autoCombat
+        ? (attacker: Unit, target: Entity): boolean => {
+            if (attacker.factionId === undefined) return true;
+            const memory = state.factionMapMemory[attacker.factionId];
+            return memory ? isEntityVisible(state.map, memory.tiles, target) : true;
+          }
+        : undefined;
+
       // Apply reserved positions before orders that can choose new positions in this frame.
       const events = [
         ...state.events.filter(isReservedPlacement),
@@ -611,6 +621,7 @@ const game: Module<GameState, Record<string, unknown>> = {
             factions: state.factions,
             factionRelations: state.factionRelations,
           },
+          canSeeTarget,
           autoCombat,
         },
       );

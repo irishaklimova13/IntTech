@@ -34,6 +34,10 @@ import {
   producerCount,
   spawnFromBuilding,
 } from './spawning';
+import {
+  directionFromVector,
+  faceDirection,
+} from '../presentation/unitPresentation';
 import { rangedWeapon } from './weapons';
 
 export {
@@ -85,9 +89,12 @@ export interface UnitEffects {
   strike: number;
   ultimate: number;
   facingLeft: boolean;
+  facingDirection?: number;
   healing: number;
   engaged: boolean;
 }
+
+export type TargetVisibility = (attacker: Unit, target: Entity) => boolean;
 
 const AGGRO_SCAN_INTERVAL = 0.25;
 const AGGRO_RANGE = 3;
@@ -140,6 +147,7 @@ export function createUnitActions(
 ) {
   let entities = initialEntities;
   let diplomacy = initialDiplomacy;
+  let visibility: TargetVisibility | undefined;
   let onDestroyed: (attacker: Entity, target: Entity) => void = () => {};
 
   const medicines = new Map<string, MedicineState>();
@@ -188,8 +196,11 @@ export function createUnitActions(
   const isTileBlocked = (unit: Unit, x: number, y: number): boolean =>
     blocksTile(entities, unit, x, y);
 
+  const canSee = (unit: Unit, target: Entity): boolean =>
+    !visibility || visibility(unit, target);
+
   const inRange = (unit: Unit, target: Entity): boolean =>
-    canStrike(entities, unit, target);
+    canStrike(entities, unit, target) && canSee(unit, target);
 
   /** Road to the nearest free attack position, claiming a reserved one while it works. */
   const approach = (unit: Unit, target: Entity, reserve = false): AttackRoute | null => {
@@ -566,6 +577,7 @@ export function createUnitActions(
         enemy.hp > 0 &&
         combatDistance(unit, enemy) <= scanRange &&
         hostile(unit, enemy) &&
+        canSee(unit, enemy) &&
         (!holds || inRange(unit, enemy)) &&
         !ignored.has(`${unit.id}:${enemy.id}`);
       const byDistance = (first: Entity, second: Entity) =>
@@ -624,19 +636,30 @@ export function createUnitActions(
         continue;
       }
 
+      if (order.defensive && !canSee(unit, target)) {
+        finish(unit);
+        continue;
+      }
+
       // The leash is measured to the target centre: the far wall of a big building is
       // close even when its anchor corner is not.
       const aim = entityCenter(target);
       if (
         order.defensive &&
-        Math.hypot(aim.x - order.anchor.x, aim.y - order.anchor.y) > LEASH_DISTANCE
+        Math.hypot(aim.x - order.anchor.x, aim.y - order.anchor.y) >
+          Math.max(LEASH_DISTANCE, unit.attackRange)
       ) {
         ignored.set(`${id}:${target.id}`, clock + IGNORE_DURATION);
         finish(unit);
         continue;
       }
 
-      effect(id).facingLeft = (aim.x - unit.x) - (aim.y - unit.y) < 0;
+      const dx = aim.x - unit.x;
+      const dy = aim.y - unit.y;
+      const fx = effect(id);
+      fx.facingLeft = dx - dy < 0;
+      fx.facingDirection = directionFromVector(dx, dy);
+      faceDirection(unit, dx, dy);
       order.repath -= dt;
 
       if (!inRange(unit, target)) {
@@ -806,6 +829,9 @@ export function createUnitActions(
     },
     setDiplomacy: (next?: CombatDiplomacy) => {
       diplomacy = next;
+    },
+    setVisibility: (next?: TargetVisibility) => {
+      visibility = next;
     },
     isBusy: (id: string) =>
       orders.has(id) ||
