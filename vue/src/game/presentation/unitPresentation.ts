@@ -67,7 +67,6 @@ export const normalizeDirection = (direction: number): number =>
 export const directionName = (direction: number): CompassDirection =>
   COMPASS_DIRECTIONS[normalizeDirection(direction)] ?? 'SE';
 
-/** Maps a world-space vector to one of 8 isometric-aligned compass sectors. */
 export const directionFromVector = (dx: number, dy: number): number => {
   const isoX = dx - dy;
   const isoY = dx + dy;
@@ -147,7 +146,6 @@ const WATER_PRISM: PrismDimensions = {
 const formatPoints = (pts: ReadonlyArray<[number, number]>): string =>
   pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 
-/** Projects a 3D cuboid rotated to one of 8 yaw directions into isometric SVG space. */
 export const projectUnitPrism = (
   direction: number,
   water = false,

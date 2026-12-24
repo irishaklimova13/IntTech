@@ -85,7 +85,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   const destroyedObjects = computed(() => gameState.value.destroyedObjects);
 
   type GameStatus = 'ready' | 'running' | 'paused' | 'won' | 'lost' | 'draw';
-  // Statuses which end the scenario: the queue is frozen and a restart is offered.
   const finishedStatuses: readonly GameStatus[] = ['won', 'lost', 'draw'];
   const factions = computed(() => gameState.value.factions);
   const factionRelations = computed(() => gameState.value.factionRelations);
@@ -329,9 +328,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     !isEditing.value && gameStatus.value === 'ready');
   const canConfigureRelations = computed(() =>
     gameStatus.value === 'ready');
-  // Gameplay orders are accepted only while a scene is actually simulated: the
-  // editor scene ('ready') and a running scenario. A pause must not buffer a
-  // burst of orders that would fire all at once on resume.
   const canCommand = computed(() => !isEditing.value &&
     (gameStatus.value === 'ready' || gameStatus.value === 'running'));
   const ordersBlocked = () => !canCommand.value;
@@ -662,8 +658,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
     spawnMessage.value = '';
     const building = createBuilding(anchorX, anchorY, type);
-    // A building the player raised belongs to the player: without a faction it
-    // would count as its own group and the scenario could never be decided.
     const owner = factions.value.find(
       (faction) => faction.id === playerFactionId.value,
     );
@@ -701,7 +695,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     } else {
       addCandidate({ x: Math.round(searchCenter.x), y: Math.round(searchCenter.y) });
     }
-    // Spiral candidates cover the map while keeping nearby destinations first.
     for (let step = 1; step <= 600; step++) {
       const angle = step * 2.39996;
       const radius = 0.8 * Math.sqrt(step);
@@ -736,8 +729,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         const overlapsReservedDestination = reservedDestinations.some((destination) =>
           distanceBetween(destination, candidate) < spacing);
         if (overlapsReservedDestination) continue;
-        // A free tile is not enough: each unit must be able to reach its own
-        // destination.
         const path = findPath(unit.x, unit.y, candidate.x, candidate.y,
           (x, y) => isTileBlockedForUnit(unit, x, y));
         if (path.length === 0) continue;
@@ -835,7 +826,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       ? entity.factionId === playerFactionId.value
       : entity.groupId === PLAYER_GROUP;
 
-  /** Cheapest fighter a standing building can both train and pay for. */
   const affordableWeapon = (
     building: Building,
     stock: ResourceStock | undefined,
@@ -851,16 +841,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return ordered.find(item => !missingCost(stock, UNIT_COSTS[item]));
   };
 
-  /** Whether a standing building can still put a fighter on the field. */
   const buildingCanFieldFighter = (building: Building): boolean =>
     canSpawnCombatFromBuilding(building) &&
     affordableWeapon(building, building.factionId === undefined
       ? undefined
       : nationResourceStocks.value[building.factionId]) !== undefined;
 
-  // Living fighters AND standing buildings keep a faction in the game.
-  // Multiple independent factions use pairwise diplomacy to decide whether
-  // any rivals of the player still remain on the map.
   const evaluateOutcome = () => {
     const active = entities.value.filter(
       (entity) => entity.hp > 0,
@@ -894,7 +880,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       return;
     }
 
-    // Workers and affordable recruitment keep the war alive.
     const warCanGoOn = (entity: Entity): boolean =>
       entity.kind === 'unit' ||
       (
@@ -984,7 +969,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       gameMessage.value = 'Игра приостановлена: приказы не принимаются. Пробел — продолжить.';
     } else if (gameStatus.value === 'paused') {
       gameStatus.value = 'running';
-      // Hint text shown while orders were blocked must not outlive the pause.
       spawnMessage.value = '';
       healMessage.value = '';
       gameMessage.value = 'Игра продолжается.';
@@ -1352,7 +1336,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (!factions.value.some((faction) => faction.id === id)) return;
     const hasEntities = entities.value.some((entity) => entity.factionId === id);
     store.commit('game/REMOVE_FACTION', id);
-    // Flush removals immediately in the editor and defer them while frozen.
     if (hasEntities && canCommand.value) void processFrame(0);
   };
 
@@ -1394,13 +1377,9 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return true;
   };
 
-  // Opening of the round kept as text: LOAD_SCENARIO adopts the objects it is
-  // given, so every replay gets its own copy of the field.
   let scenarioOpening = '';
 
   const startScenario = () => {
-    // Only leaving the editor needs a checked map; a finished scenario is
-    // replayed from its opening snapshot.
     if (isCustomScene.value && isEditing.value) {
       if (!entities.value.some(isPlayerEntity)) {
         gameMessage.value = 'Добавьте объекты игрока перед запуском.';
@@ -1409,8 +1388,6 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       isEditing.value = false;
     }
 
-    // Reloading the stored copy wipes the event queue as well, so orders made
-    // on the ending screen cannot leak into the new round.
     if (!isGameOver.value) {
       scenarioOpening = serializeScenario(gameState.value);
     } else if (scenarioOpening) {

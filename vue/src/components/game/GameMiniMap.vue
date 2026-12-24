@@ -63,7 +63,6 @@ const emit = defineEmits<{
 }>();
 
 const mapBounds = computed(() => {
-  // MapModel stores all cells in x/y order, including after loading a scenario.
   const first = props.mapTiles[0];
   const last = props.mapTiles[props.mapTiles.length - 1];
   return {

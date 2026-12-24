@@ -1,4 +1,3 @@
-
 import type { TerrainType } from '../entities/entities';
 import type { Point } from '../movement/pathfinding';
 import {
@@ -193,10 +192,6 @@ const NEIGHBOURS = [
   { dx: 0, dy: -1 },
 ];
 
-/**
- * Flood fill of orthogonally joined tiles: a route never cuts a corner, so tiles
- * joined by a corner alone are as unreachable as tiles across water.
- */
 const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
   const regions = new Int16Array(map.size * map.size).fill(-1);
   let region = 0;
@@ -232,14 +227,8 @@ const buildRegions = (map: MapModel, type: TerrainType): Int16Array => {
   return regions;
 };
 
-// Regions depend on terrain only, so they outlive every unit and every order.
 const regionsByMap = new WeakMap<MapModel, Map<TerrainType, Int16Array>>();
 
-/**
- * Number of the walkable area of a tile, or -1 when the tile cannot be entered.
- * Different numbers mean terrain separates the tiles, so no route joins them:
- * buildings only ever block extra tiles.
- */
 export const terrainRegion = (
   x: number,
   y: number,

@@ -6,14 +6,12 @@ import { combatDistance, entityCenter } from './hostility';
 import { buildingContains } from './spawning';
 import { rangedWeapon } from './weapons';
 
-/** How close to a building a fighter is allowed to stand. */
 export const BUILDING_CLEARANCE = 0.8;
 const UNIT_CLEARANCE = 0.8;
 const EPSILON = 0.0001;
 const MELEE_SLOT_RADIUS = 1.1;
 const BUILDING_APPROACH_OFFSET = 0.9;
 const DEFAULT_ATTACK_RANGE = 1.15;
-// Routes enough to settle a reachability question: the nearest few positions.
 const REACH_PROBES = 6;
 
 const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
@@ -21,7 +19,6 @@ const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
   const isRanged = rangedWeapon(unit.weapon);
 
   if (target.kind === 'unit') {
-    // Eight positions wider apart than two fighters collide.
     const radius = isRanged ? unit.attackRange * 0.8 : MELEE_SLOT_RADIUS;
     for (let i = 0; i < 8; i++) {
       const angle = (i * Math.PI) / 4;
@@ -70,7 +67,6 @@ const buildApproachCandidates = (unit: Unit, target: Entity): Point[] => {
   return candidates;
 };
 
-/** Tile a fighter may not stand on: wrong terrain or too close to a building. */
 export const blocksTile = (
   entities: Entity[],
   unit: Pick<Unit, 'movementType'>,
@@ -110,7 +106,6 @@ const shotIsClear = (entities: Entity[], unit: Unit, target: Entity): boolean =>
   return true;
 };
 
-/** Whether the fighter can hit the target from where he stands. */
 export const canStrike = (
   entities: Entity[],
   unit: Unit,
@@ -121,15 +116,11 @@ export const canStrike = (
 
 export type AttackSlots = ReadonlyMap<string, { targetId: string; point: Point }>;
 
-// Reachability is a question about the map, so the probe ignores every attack post.
 const NO_SLOTS: AttackSlots = new Map();
 
 interface ApproachRequest {
-  /** Position this fighter already reserved, reused while it still works. */
   keep?: Point;
-  /** Free approach tiles must also be free of other fighters and their slots. */
   avoidCrowds?: boolean;
-  /** Ceiling on routed candidates. */
   probes?: number;
 }
 
@@ -177,10 +168,6 @@ export interface AttackRoute {
   path: Point[];
 }
 
-/**
- * Nearest tile the fighter can stand on and strike from, with the road to it, or
- * nothing. Candidates in another terrain region are dropped before any search.
- */
 export const approachRoute = (
   entities: Entity[],
   slots: AttackSlots,
@@ -238,10 +225,6 @@ export const approachRoute = (
   return null;
 };
 
-/**
- * Whether a fighter can take the fight: strike from where he stands or walk up to
- * the target. A building needs a route, a rival fighter only the map region.
- */
 export const canReachTarget = (
   unit: Unit,
   target: Entity,

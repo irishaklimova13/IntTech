@@ -599,7 +599,6 @@ const game: Module<GameState, Record<string, unknown>> = {
           }
         : undefined;
 
-      // Apply reserved positions before orders that can choose new positions in this frame.
       const events = [
         ...state.events.filter(isReservedPlacement),
         ...state.events.filter((event) => !isReservedPlacement(event)),

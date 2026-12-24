@@ -8,7 +8,6 @@ const startingCamps = [
   { faction: opponentFaction, side: -1 },
 ];
 
-/** Camps are related by a half-turn, just like the river and its bridges. */
 export function createStartingEntities(): Entity[] {
   return startingCamps.flatMap(({ faction, side }) => {
     const { color } = faction;

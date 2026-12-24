@@ -1,4 +1,3 @@
-
 import type { Entity } from '../entities/entities';
 import type { CombatDiplomacy } from '../combat/hostility';
 import type { FactionId } from '../nations/types';

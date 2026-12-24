@@ -1,4 +1,3 @@
-
 import type { TerrainType } from '../entities/entities';
 import type { Point } from '../movement/pathfinding';
 
@@ -56,7 +55,6 @@ export const isPointInsideBounds = (
   y >= bounds.minY &&
   y <= bounds.maxY;
 
-// The index uses integer tile coordinates and does not check bounds.
 export const getMapTileIndex = (
   map: Pick<MapModel, 'bounds' | 'size'>, x: number, y: number,
 ): number => (x - map.bounds.minX) * map.size + (y - map.bounds.minY);

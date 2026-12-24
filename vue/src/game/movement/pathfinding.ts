@@ -1,4 +1,3 @@
-
 export interface Point {
   x: number;
   y: number;
@@ -41,9 +40,6 @@ const roundPoint = (x: number, y: number): Point => ({
   y: Math.round(y),
 });
 
-/**
- * Octile distance for eight movement directions.
- */
 const heuristic = (point: Point, target: Point): number => {
   const dx = Math.abs(point.x - target.x);
   const dy = Math.abs(point.y - target.y);
@@ -52,9 +48,6 @@ const heuristic = (point: Point, target: Point): number => {
     (Math.SQRT2 - 1) * Math.min(dx, dy);
 };
 
-/**
- * Checks whether a direct segment crosses blocked tiles.
- */
 const hasClearLine = (
   from: Point,
   to: Point,
@@ -226,9 +219,6 @@ const expandNeighbors = (
   }
 };
 
-/**
- * Finds a route to a specific tile, excluding the start tile.
- */
 const findPathToTile = (
   start: Point,
   target: Point,
@@ -297,9 +287,6 @@ const findFurthestVisible = (
   return index;
 };
 
-/**
- * Removes intermediate tiles when a direct segment is clear.
- */
 const smoothPath = (
   start: Point,
   path: Point[],
@@ -407,9 +394,6 @@ const findExactTargetPath = (
   return smoothPath(actualStart, [start, ...path], isBlocked);
 };
 
-/**
- * Finds a route to the requested point or a reachable alternative.
- */
 export const findPath = (
   startX: number,
   startY: number,

@@ -1,4 +1,3 @@
-
 import { canTraverseTerrain } from '../map/terrain';
 
 import type {

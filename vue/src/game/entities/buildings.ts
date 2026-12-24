@@ -49,7 +49,6 @@ export const getBuildingType = (
   return BUILDING_TYPES.find((type) => type.id === id);
 };
 
-/** A building occupies a square of sizeTiles x sizeTiles, anchored at its top-left tile. */
 export const buildingOccupiesTile = (
   building: Pick<Building, 'x' | 'y' | 'sizeTiles'>,
   tileX: number,
