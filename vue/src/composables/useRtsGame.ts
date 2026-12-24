@@ -25,6 +25,8 @@ import {
   restoreScenario,
   serializeScenario,
 } from '../game/scenarios/savedScenario';
+import { parseGame, serializeGame } from '../game/scenarios/savedGame';
+import { saveCombatState } from '../store/game';
 import {
   getFactionRelation,
   type FactionRelation,
@@ -1082,6 +1084,55 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     }
   };
 
+  const saveGame = (): boolean => {
+    if (isEditing.value || !['running', 'paused'].includes(gameStatus.value)) return false;
+    try {
+      if (gameState.value.events.length) {
+        store.commit('game/PROCESS_FRAME', { deltaSeconds: 0, autoCombat: false });
+      }
+      const text = serializeGame(gameState.value, saveCombatState(gameState.value), {
+        scenarioTime: scenarioTime.value,
+        scenarioAttackTimer,
+        aiRecruitTimer,
+      });
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'game.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      gameMessage.value = 'Игра сохранена.';
+      return true;
+    } catch (error) {
+      gameMessage.value = error instanceof Error ? error.message : 'Ошибка сохранения игры.';
+      return false;
+    }
+  };
+
+  const loadGame = async (file: File): Promise<boolean> => {
+    try {
+      const saved = parseGame(await file.text());
+      store.commit('game/LOAD_SCENARIO', saved.scenario);
+      store.commit('game/CONFIGURE_RANDOM', random);
+      store.commit('game/LOAD_GAME_DATA', saved);
+      sceneInitialized = true;
+      isEditing.value = false;
+      isCustomScene.value = false;
+      resetSceneControls();
+      scenarioTime.value = saved.scenarioTime;
+      scenarioAttackTimer = saved.scenarioAttackTimer;
+      aiRecruitTimer = saved.aiRecruitTimer;
+      gameStatus.value = 'paused';
+      gameMessage.value = 'Игра загружена. Нажмите пробел, чтобы продолжить.';
+      return true;
+    } catch (error) {
+      gameMessage.value = error instanceof Error ? error.message : 'Ошибка загрузки игры.';
+      return false;
+    }
+  };
+
   const loadScenario = async (file: File): Promise<boolean> => {
     if (!isEditing.value) return false;
     try {
@@ -1155,11 +1206,12 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
   );
 
   const exchangeAtMarket = (exchange: MarketExchange): string => {
-    const error = marketExchangeError(exchange);
+    const request = { ...exchange, id: `event-market-${gameState.value.nextEventId}` };
+    const error = marketExchangeError(request);
     if (error) return error;
     enqueue({
       type: 'MARKET_EXCHANGE_REQUESTED',
-      exchange,
+      exchange: request,
       factionId: playerFactionId.value,
     });
     return '';
@@ -1392,7 +1444,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     cameraX, cameraY, zoom,
     canCommand, isEditing, isCustomScene,
     openEditor, createCustomScene, loadStandardScene, terrainBrush, paintTerrain,
-    saveScenario, loadScenario,
+    saveScenario, loadScenario, saveGame, loadGame,
     editorTool, editorFaction, editorUnit, editorBuilding, editorResource,
     editorAmount, editorMessage, editorSelection, editorStock,
     editorAddFaction, editorUpdateFaction, editorSelectedFaction,
