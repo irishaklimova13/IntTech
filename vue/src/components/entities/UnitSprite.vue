@@ -1,64 +1,201 @@
 <template>
   <div class="unit-shadow" :class="{ water: movementType === 'water' }"></div>
   <div v-if="isSelected" class="unit-ring" :class="{ holding: holding }"></div>
-  <div class="unit-sprite" :class="{ 'is-hit': hit, 'is-striking': strike, 'is-ultimate': ultimate, 'is-healing': healing, 'is-idle': !moving && !strike && !healing, water: movementType === 'water' }" :style="{ color }">
+  <div
+    class="unit-sprite"
+    :class="spriteClasses"
+    :data-direction="compass"
+    :style="{ color }"
+  >
     <svg v-if="movementType === 'water'" viewBox="0 0 48 56" aria-hidden="true">
-      <g :transform="mirror">
-        <g v-if="moving" class="wake" fill="none" stroke="#b9e3d9" stroke-width="1" opacity=".55">
-          <path d="M5 46 Q23 56 43 46 M9 50 Q24 57 39 50" />
-        </g>
-        <g :transform="`translate(0 ${moving ? Math.sin(phase) : 0})`">
-          <path d="M3 38 Q24 44 45 35 L38 47 Q21 54 8 45 Z" fill="#654b32" stroke="#302b29" stroke-width="1.2" />
-          <path d="M5 38 L43 36 L36 42 L11 43 Z" fill="#bd9b67" />
-          <path d="M10 44 Q24 49 38 43" fill="none" stroke="currentColor" stroke-width="3" />
-          <path d="M24 8 V39" stroke="#64523a" stroke-width="2" />
-          <path d="M25 9 L39 32 L25 30 Z" fill="#e8e1c9" stroke="#b8b19b" stroke-width=".7" />
-          <path d="M25 11 L30 20 L25 19 Z" fill="currentColor" />
-          <circle cx="16" cy="30" r="4" fill="#e4b78a" /><path d="M11 30 Q16 21 21 29" fill="#657783" />
-          <path d="M12 35 L20 35 L21 41 L11 41 Z" fill="currentColor" />
-          <g class="weapon"><path d="M31 35 L44 26 M41 26 L44 26 L43 30" fill="none" stroke="#bcc8c9" stroke-width="1.8" /></g>
+      <g v-if="moving" class="wake" fill="none" stroke="#b9e3d9" stroke-width="1" opacity=".55">
+        <ellipse cx="24" cy="43" rx="18" ry="7" />
+      </g>
+      <g :transform="`translate(0 ${moving ? Math.sin(phase) : 0})`">
+        <polygon
+          v-for="face in prism.faces"
+          :key="face.kind"
+          :points="face.points"
+          :fill="boatFaceFill(face.kind)"
+          stroke="#2c241d"
+          stroke-width="1"
+        />
+        <polygon :points="prism.topPoints" fill="#bd9b67" stroke="#473728" stroke-width="1" />
+        <line
+          :x1="prism.topCenterX"
+          :y1="prism.topCenterY"
+          :x2="prism.topCenterX"
+          :y2="prism.topCenterY - 22"
+          stroke="#64523a"
+          stroke-width="2"
+        />
+        <polygon
+          :points="sailPoints"
+          fill="#e8e1c9"
+          stroke="#b8b19b"
+          stroke-width=".8"
+        />
+        <circle :cx="prism.frontX" :cy="prism.frontY" r="2.6" fill="#fef3c7" stroke="#451a03" />
+        <g class="weapon ranged">
+          <line
+            :x1="prism.frontX"
+            :y1="prism.frontY - 2"
+            :x2="weaponTip.x"
+            :y2="weaponTip.y"
+            stroke="#cbd5e1"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          />
         </g>
       </g>
     </svg>
+
     <svg v-else viewBox="0 0 48 56" aria-hidden="true">
-      <g :transform="mirror">
-        <path :d="`M16 25 L30 25 L${32 + step} 45 Q24 48 ${14 - step} 44 Z`" fill="currentColor" opacity=".65" />
-        <g :transform="`translate(${step} ${liftA}) rotate(${moving ? step * 5 : 0} 21 43)`">
-          <path d="M18 36 L23 36 L23 49 L18 49 Z" fill="#45545b" /><path d="M18 47 L23 47 L24 53 L17 53 Z" fill="#283239" />
-          <path d="M18 40 H23" stroke="#91a0a2" stroke-width="1.2" />
+      <g :transform="`translate(0 ${bob})`" class="upper-body">
+        <g class="legs">
+          <line
+            :x1="21"
+            :y1="38"
+            :x2="21 + step * 0.7"
+            :y2="46 + liftA"
+            stroke="#334155"
+            stroke-width="3.2"
+            stroke-linecap="round"
+          />
+          <line
+            :x1="27"
+            :y1="38"
+            :x2="27 - step * 0.7"
+            :y2="46 + liftB"
+            stroke="#475569"
+            stroke-width="3.2"
+            stroke-linecap="round"
+          />
         </g>
-        <g :transform="`translate(${-step} ${liftB}) rotate(${moving ? -step * 5 : 0} 28 43)`">
-          <path d="M25 36 L30 36 L30 49 L25 49 Z" fill="#586970" /><path d="M25 47 L30 47 L32 53 L25 53 Z" fill="#303a3e" />
-          <path d="M25 40 H30" stroke="#a0acae" stroke-width="1.2" />
+
+        <g class="volumetric-body">
+          <g v-for="face in prism.faces" :key="face.kind">
+            <polygon
+              :points="face.points"
+              :fill="faceFill(face.kind)"
+              stroke="#1e293b"
+              stroke-width="1"
+            />
+            <g v-if="face.kind === 'front'">
+              <circle :cx="face.centerX - 2.2" :cy="face.centerY - 2.5" r="1.2" fill="#0f172a" />
+              <circle :cx="face.centerX + 2.2" :cy="face.centerY - 2.5" r="1.2" fill="#0f172a" />
+              <rect
+                :x="face.centerX - 3"
+                :y="face.centerY + 1.2"
+                width="6"
+                height="2.4"
+                rx="1"
+                fill="#fde68a"
+              />
+            </g>
+            <g v-else-if="face.kind === 'back'">
+              <rect
+                :x="face.centerX - 3.5"
+                :y="face.centerY - 3.5"
+                width="7"
+                height="7"
+                rx="1.2"
+                :fill="ranged ? '#7c2d12' : '#334155'"
+                stroke="#0f172a"
+                stroke-width=".7"
+              />
+              <line
+                :x1="face.centerX - 3"
+                :y1="face.centerY - 3"
+                :x2="face.centerX + 3"
+                :y2="face.centerY + 3"
+                stroke="#cbd5e1"
+                stroke-width=".9"
+              />
+            </g>
+            <g v-else-if="face.kind === 'left'">
+              <polygon
+                :points="sideBadge(face.centerX, face.centerY)"
+                fill="#cbd5e1"
+                stroke="#334155"
+                stroke-width=".8"
+              />
+            </g>
+            <g v-else-if="face.kind === 'right'">
+              <line
+                :x1="face.centerX - 2.5"
+                :y1="face.centerY - 2.5"
+                :x2="face.centerX + 2.5"
+                :y2="face.centerY + 2.5"
+                stroke="#f59e0b"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </g>
+          </g>
+
+          <polygon
+            :points="prism.topPoints"
+            :fill="ranged ? '#92400e' : '#94a3b8'"
+            stroke="#1e293b"
+            stroke-width="1"
+          />
+          <polygon
+            :points="topArrowPoints"
+            fill="#f8fafc"
+            stroke="#0f172a"
+            stroke-width=".7"
+          />
         </g>
-        <g :transform="`translate(0 ${bob})`" class="upper-body">
-          <path d="M16 22 Q24 19 32 22 L33 39 Q24 43 15 39 Z" fill="currentColor" stroke="#29383b" stroke-width=".8" />
-          <path d="M18 23 L29 23 L30 33 Q24 36 18 33 Z" :fill="ranged ? '#7b684b' : '#a5b5b7'" />
-          <path d="M19 24 L28 24 L28 29" fill="none" stroke="#e5e9df" stroke-width=".9" opacity=".65" />
-          <path d="M15 35 H33" stroke="#3e342b" stroke-width="3" /><rect x="23" y="34" width="3" height="3" fill="#c8b276" />
-          <path d="M15 23 L12 27 L13 34 M32 23 L35 28 L35 33" fill="none" stroke="#64777e" stroke-width="5" stroke-linecap="round" />
-          <path v-if="(healthRatio ?? 1) < .5" d="M11 29 L15 28" stroke="#b44b45" stroke-width="2.2" />
-          <g v-if="ranged" class="quiver"><path d="M15 22 L10 36 L15 38 L21 22 Z" fill="#6f4c32" /><path d="M15 23 L18 15 M17 24 L21 15 M19 25 L24 17" stroke="#c9c1a0" stroke-width="1" /></g>
-          <g class="weapon" :class="{ ranged }">
-            <template v-if="weapon === 'bow'"><path d="M36 13 Q48 27 36 40" fill="none" stroke="#b18853" stroke-width="2" /><path d="M36 13 L37 27 L36 40" fill="none" stroke="#ded3b6" stroke-width=".8" /><path d="M32 27 H47" stroke="#d5d5c0" stroke-width="1" /></template>
-            <template v-else-if="weapon === 'crossbow'"><path d="M30 30 L45 23" stroke="#795739" stroke-width="3" /><path d="M34 18 Q43 21 43 32 M34 18 L38 26 L43 32" fill="none" stroke="#c5c9bf" stroke-width="1.4" /></template>
-            <template v-else-if="weapon === 'axe'"><path d="M36 43 V9" stroke="#87633d" stroke-width="2.5" /><path d="M36 9 Q45 5 46 12 L43 19 L36 17 Z" fill="#c4ced0" stroke="#52656c" stroke-width=".8" /></template>
-            <template v-else-if="weapon === 'mace'"><path d="M36 42 V17" stroke="#80603e" stroke-width="2.5" /><path d="M32 10 L36 7 L40 10 L41 17 L36 20 L31 17 Z" fill="#a8b7b9" stroke="#53656c" /></template>
-            <template v-else><path d="M36 49 V7" stroke="#8c704d" stroke-width="2" /><path d="M36 1 L32 10 L36 13 L40 10 Z" fill="#d2dcda" stroke="#697f87" stroke-width=".7" /></template>
-          </g>
-          <g v-if="!ranged" class="shield" :transform="`translate(0 ${-step * .3})`">
-            <path :d="weapon === 'mace' ? 'M6 23 L17 21 L19 35 L12 42 L5 35 Z' : 'M7 25 Q12 21 18 25 L18 34 Q13 40 7 34 Z'" fill="#c1c8be" stroke="#526771" stroke-width="1.3" />
-            <path d="M9 25 L15 24 L16 33 L12 37 L8 33 Z" fill="currentColor" /><circle cx="12" cy="30" r="2" fill="#d7dfd8" />
-          </g>
-          <g class="head">
-            <circle cx="24" cy="14" r="7" fill="#e3ba92" stroke="#62564c" stroke-width=".6" />
-            <path v-if="ranged" d="M16 15 Q14 3 24 3 Q35 3 32 17 L29 12 L20 10 Z" fill="currentColor" stroke="#3f4c45" stroke-width=".8" />
-            <g v-else class="helmet"><path d="M16 13 Q15 3 24 3 Q33 3 32 14 L28 12 L19 12 Z" fill="#8fa4ad" stroke="#4b626d" stroke-width=".8" /><path d="M24 4 V11 M17 12 H31" stroke="#d4dfdd" stroke-width="1.2" /><path v-if="weapon === 'axe'" d="M23 3 L24 0 L29 1 L26 5" fill="currentColor" /></g>
-            <template v-if="!rear"><path d="M25 14 H28" stroke="#263b43" stroke-width="1.2" /><path d="M29 14 L31 17 L28 18" fill="#c99c78" /><path d="M22 20 Q25 23 28 20" stroke="#765b47" fill="none" stroke-width=".8" /></template>
-            <path v-else d="M18 11 Q24 8 30 12 L30 19 Q24 24 18 19 Z" :fill="ranged ? color : '#6c858e'" />
-          </g>
-          <g v-if="healing" class="drinking-hand"><path d="M33 29 L34 20 L28 14" fill="none" stroke="#e3ba92" stroke-width="3" stroke-linecap="round" /><rect x="26" y="10" width="6" height="9" rx="2" fill="#438f68" stroke="#c6e7b5" /><path d="M29 12 V17 M27 14 H31" stroke="white" /></g>
-          <g v-else-if="rest && !moving && !strike" class="wiping-hand"><path d="M32 28 L35 18 L27 10" fill="none" stroke="#e3ba92" stroke-width="3" stroke-linecap="round" /></g>
+
+        <g class="head">
+          <circle
+            :cx="prism.topCenterX"
+            :cy="prism.topCenterY - 5"
+            r="5.2"
+            fill="#e3ba92"
+            stroke="#475569"
+            stroke-width=".7"
+          />
+          <path
+            :d="helmetPath"
+            :fill="ranged ? color : '#8fa4ad'"
+            stroke="#334155"
+            stroke-width=".8"
+          />
+          <circle
+            v-if="showsFrontFace"
+            :cx="visorPoint.x"
+            :cy="visorPoint.y"
+            r="1.3"
+            fill="#0f172a"
+          />
+        </g>
+
+        <g v-if="weapon" class="weapon" :class="{ ranged }">
+          <line
+            :x1="weaponBase.x"
+            :y1="weaponBase.y"
+            :x2="weaponTip.x"
+            :y2="weaponTip.y"
+            :stroke="ranged ? '#b18853' : '#d2dcda'"
+            :stroke-width="weapon === 'axe' || weapon === 'mace' ? 2.6 : 1.9"
+            stroke-linecap="round"
+          />
+          <circle
+            v-if="weapon === 'mace' || weapon === 'axe'"
+            :cx="weaponTip.x"
+            :cy="weaponTip.y"
+            r="2.4"
+            fill="#cbd5e1"
+            stroke="#334155"
+            stroke-width=".7"
+          />
+        </g>
+
+        <g v-if="healing" class="drinking-hand">
+          <rect x="29" y="10" width="6" height="9" rx="2" fill="#438f68" stroke="#c6e7b5" />
+          <path d="M32 12 V17 M30 14 H34" stroke="white" />
         </g>
       </g>
     </svg>
@@ -68,44 +205,253 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { UnitPose } from '../../game/presentation/unitPresentation';
+import {
+  directionName,
+  normalizeDirection,
+  projectUnitPrism,
+  type PrismFaceKind,
+  type UnitPose,
+} from '../../game/presentation/unitPresentation';
 import { rangedWeapon, type WeaponType } from '../../game/combat/weapons';
-const props = defineProps<{ color: string; isMoving: boolean; isSelected: boolean; movementType?: 'land' | 'water'; weapon?: WeaponType; pose?: UnitPose; healthRatio?: number; holding?: boolean; ultimate?: boolean; healing?: boolean; facingLeft?: boolean; hit?: boolean; rest?: boolean; strike?: boolean }>();
-const moving = computed(() => !!props.pose?.moving && !props.healing);
+
+const props = defineProps<{
+  color: string;
+  isMoving: boolean;
+  isSelected: boolean;
+  movementType?: 'land' | 'water';
+  weapon?: WeaponType;
+  pose?: UnitPose;
+  healthRatio?: number;
+  holding?: boolean;
+  ultimate?: boolean;
+  healing?: boolean;
+  facingLeft?: boolean;
+  facingDirection?: number;
+  hit?: boolean;
+  rest?: boolean;
+  strike?: boolean;
+}>();
+
+const moving = computed(() => Boolean(props.pose?.moving) && !props.healing);
 const phase = computed(() => props.pose?.phase ?? 0);
-const step = computed(() => moving.value ? Math.sin(phase.value) * 2 : 0);
-const liftA = computed(() => moving.value ? -Math.max(0, Math.cos(phase.value)) * 1.6 : 0);
-const liftB = computed(() => moving.value ? -Math.max(0, -Math.cos(phase.value)) * 1.6 : 0);
-const bob = computed(() => moving.value ? -Math.abs(Math.sin(phase.value)) * 1.1 : 0);
-const mirror = computed(() => (moving.value ? (props.pose?.facingX ?? 1) < 0 : props.facingLeft ?? (props.pose?.facingX ?? 1) < 0) ? 'translate(48 0) scale(-1 1)' : undefined);
-const rear = computed(() => !props.strike && (props.pose?.facingY ?? 1) < -.25);
+const step = computed(() => (moving.value ? Math.sin(phase.value) * 2.4 : 0));
+const liftA = computed(() => (moving.value ? -Math.max(0, Math.cos(phase.value)) * 1.8 : 0));
+const liftB = computed(() => (moving.value ? -Math.max(0, -Math.cos(phase.value)) * 1.8 : 0));
+const bob = computed(() => (moving.value ? -Math.abs(Math.sin(phase.value)) * 1.1 : 0));
 const ranged = computed(() => rangedWeapon(props.weapon));
+
+const direction = computed(() => {
+  if (!moving.value && props.facingDirection !== undefined) {
+    return normalizeDirection(props.facingDirection);
+  }
+  return normalizeDirection(props.pose?.direction ?? 1);
+});
+
+const compass = computed(() => directionName(direction.value));
+const prism = computed(() => projectUnitPrism(direction.value, props.movementType === 'water'));
+const yaw = computed(() => (direction.value * Math.PI) / 4);
+const showsFrontFace = computed(() => Math.sin(yaw.value) >= -0.05);
+
+const spriteClasses = computed(() => ({
+  'is-hit': props.hit,
+  'is-striking': props.strike,
+  'is-ultimate': props.ultimate,
+  'is-healing': props.healing,
+  'is-idle': !moving.value && !props.strike && !props.healing,
+  water: props.movementType === 'water',
+}));
+
+const faceFill = (kind: PrismFaceKind): string => {
+  if (kind === 'front') return props.color;
+  if (kind === 'back') return '#1e293b';
+  if (kind === 'left') return '#475569';
+  return '#64748b';
+};
+
+const boatFaceFill = (kind: PrismFaceKind): string => {
+  if (kind === 'front') return props.color;
+  if (kind === 'back') return '#452c1e';
+  if (kind === 'left') return '#654b32';
+  return '#7c5d3f';
+};
+
+const sideBadge = (cx: number, cy: number): string =>
+  `${cx},${cy - 3} ${cx + 2.8},${cy} ${cx},${cy + 3.2} ${cx - 2.8},${cy}`;
+
+const topArrowPoints = computed(() => {
+  const cx = prism.value.topCenterX;
+  const cy = prism.value.topCenterY;
+  const dx = Math.cos(yaw.value);
+  const dy = Math.sin(yaw.value) * 0.5;
+  const tipX = cx + dx * 5.2;
+  const tipY = cy + dy * 5.2;
+  const leftX = cx - dx * 2.2 - dy * 3.2;
+  const leftY = cy - dy * 2.2 + dx * 1.6;
+  const rightX = cx - dx * 2.2 + dy * 3.2;
+  const rightY = cy - dy * 2.2 - dx * 1.6;
+  return `${tipX.toFixed(1)},${tipY.toFixed(1)} ` +
+    `${leftX.toFixed(1)},${leftY.toFixed(1)} ` +
+    `${rightX.toFixed(1)},${rightY.toFixed(1)}`;
+});
+
+const helmetPath = computed(() => {
+  const cx = prism.value.topCenterX;
+  const cy = prism.value.topCenterY - 5;
+  return `M${cx - 5.5} ${cy} Q${cx} ${cy - 7.5} ${cx + 5.5} ${cy} Z`;
+});
+
+const visorPoint = computed(() => ({
+  x: prism.value.topCenterX + Math.cos(yaw.value) * 2.6,
+  y: prism.value.topCenterY - 4.2 + Math.sin(yaw.value) * 1.3,
+}));
+
+const weaponBase = computed(() => ({
+  x: prism.value.rightX,
+  y: prism.value.rightY,
+}));
+
+const weaponTip = computed(() => {
+  const reach = props.movementType === 'water' ? 12 : ranged.value ? 10 : 12;
+  const origin = props.movementType === 'water'
+    ? { x: prism.value.frontX, y: prism.value.frontY - 2 }
+    : weaponBase.value;
+  return {
+    x: origin.x + Math.cos(yaw.value) * reach,
+    y: origin.y + Math.sin(yaw.value) * reach * 0.5 - 3,
+  };
+});
+
+const sailPoints = computed(() => {
+  const cx = prism.value.topCenterX;
+  const cy = prism.value.topCenterY;
+  const dirX = Math.cos(yaw.value) * 11;
+  const dirY = Math.sin(yaw.value) * 4;
+  return `${cx},${cy - 21} ${(cx + dirX).toFixed(1)},${(cy - 6 + dirY).toFixed(1)} ${cx},${cy - 5}`;
+});
 </script>
 
 <style scoped>
-.unit-shadow { position:absolute; left:-15px; top:-6px; width:30px; height:12px; border-radius:50%; background:#081b18; opacity:.3; pointer-events:none; }
-.unit-shadow.water { width:37px; left:-18px; background:#83c6cb; opacity:.2; }
-.unit-sprite { position:absolute; left:-19px; top:-43px; width:38px; height:45px; pointer-events:none; }
-.unit-sprite svg { width:100%; height:100%; overflow:visible; }
-.unit-ring { position:absolute; left:-20px; top:-8px; width:40px; height:17px; border:1.5px solid #b6e3a4; border-radius:50%; box-shadow:0 0 0 2px #203a2c80; }
-.unit-ring.holding { border-style:dashed; }
-.hold-mark { position:absolute; left:-3px; top:5px; color:#e6d8a4; font-size:9px; pointer-events:none; }
-.weapon { transform-origin:36px 30px; }
-.is-striking .weapon:not(.ranged) { animation:thrust .4s ease-out; }
-.is-striking .weapon.ranged { animation:recoil .25s ease-out; }
-.is-ultimate .weapon:not(.ranged) { animation:finisher .3s ease-out; }
-.is-ultimate .weapon { filter:drop-shadow(0 0 1px #e6bf67); }
-.is-hit .head { animation:hit .3s ease-out; }
-.is-hit .helmet { animation:helmet .3s ease-out; }
-.drinking-hand { transform-origin:32px 27px; animation:sip .7s ease-in-out infinite alternate; }
-.wiping-hand { transform-origin:32px 27px; animation:sip .5s ease-in-out 2; }
-.is-idle .upper-body { animation:breathe 3s ease-in-out infinite; transform-origin:24px 36px; }
-@keyframes breathe { 50% { transform:translateY(-.4px); } }
-@keyframes thrust { 35% { transform:rotate(55deg) translateY(2px); } 55% { transform:rotate(70deg) translateY(-7px); } }
-@keyframes recoil { 40% { transform:translateX(-3px); } }
-@keyframes finisher { 30% { transform:rotate(-25deg); } 65% { transform:rotate(85deg) translateY(-4px); } }
-@keyframes hit { 30% { transform:translateX(-1.5px); } }
-@keyframes helmet { 40% { transform:translateY(-2px); } }
-@keyframes sip { to { transform:rotate(-7deg); } }
-@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none !important; } }
+.unit-shadow {
+  position: absolute;
+  left: -15px;
+  top: -6px;
+  width: 30px;
+  height: 12px;
+  border-radius: 50%;
+  background: #081b18;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.unit-shadow.water {
+  width: 37px;
+  left: -18px;
+  background: #83c6cb;
+  opacity: 0.2;
+}
+
+.unit-sprite {
+  position: absolute;
+  left: -19px;
+  top: -43px;
+  width: 38px;
+  height: 45px;
+  pointer-events: none;
+}
+
+.unit-sprite svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.unit-ring {
+  position: absolute;
+  left: -20px;
+  top: -8px;
+  width: 40px;
+  height: 17px;
+  border: 1.5px solid #b6e3a4;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #203a2c80;
+}
+
+.unit-ring.holding {
+  border-style: dashed;
+}
+
+.hold-mark {
+  position: absolute;
+  left: -3px;
+  top: 5px;
+  color: #e6d8a4;
+  font-size: 9px;
+  pointer-events: none;
+}
+
+.weapon {
+  transform-origin: 24px 30px;
+}
+
+.is-striking .weapon:not(.ranged) {
+  animation: thrust 0.4s ease-out;
+}
+
+.is-striking .weapon.ranged {
+  animation: recoil 0.25s ease-out;
+}
+
+.is-ultimate .weapon:not(.ranged) {
+  animation: finisher 0.3s ease-out;
+}
+
+.is-ultimate .weapon {
+  filter: drop-shadow(0 0 1px #e6bf67);
+}
+
+.is-hit .head {
+  animation: hit 0.3s ease-out;
+}
+
+.drinking-hand {
+  transform-origin: 32px 27px;
+  animation: sip 0.7s ease-in-out infinite alternate;
+}
+
+.is-idle .upper-body {
+  animation: breathe 3s ease-in-out infinite;
+  transform-origin: 24px 36px;
+}
+
+@keyframes breathe {
+  50% { transform: translateY(-0.5px); }
+}
+
+@keyframes thrust {
+  35% { transform: scale(1.12) translateY(1px); }
+  55% { transform: scale(1.22) translateY(-2px); }
+}
+
+@keyframes recoil {
+  40% { transform: translateY(-2px); }
+}
+
+@keyframes finisher {
+  30% { transform: scale(1.05); }
+  65% { transform: scale(1.3) translateY(-3px); }
+}
+
+@keyframes hit {
+  30% { transform: translateX(-1.5px); }
+}
+
+@keyframes sip {
+  to { transform: rotate(-7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+  }
+}
 </style>

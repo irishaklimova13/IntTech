@@ -181,6 +181,7 @@
           :rest="isResting(view.ent)"
           :strike="(effects[view.id]?.strike ?? 0) > 0"
           :facing-left="facingLeft(view.id)"
+          :facing-direction="facingDirection(view.id)"
           :healing="(effects[view.id]?.healing ?? 0) > 0"
           :ultimate="(effects[view.id]?.ultimate ?? 0) > 0"
         />
@@ -463,6 +464,11 @@ const isResting = (unit: Unit): boolean =>
 const facingLeft = (unitId: string): boolean | undefined =>
   props.game.isAttacking(unitId)
     ? effects.value[unitId]?.facingLeft
+    : undefined;
+
+const facingDirection = (unitId: string): number | undefined =>
+  props.game.isAttacking(unitId)
+    ? effects.value[unitId]?.facingDirection
     : undefined;
 
 const showHealth = (entity: Entity): boolean =>
