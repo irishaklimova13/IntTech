@@ -447,6 +447,14 @@ export function serializeScenario(state: GameState): string {
   return JSON.stringify(createSavedScenario(state), null, 2);
 }
 
+/**
+ * Loads back a copy made by serializeScenario. The copy comes from our own
+ * state, so editor rules such as grid placement are not re-checked here.
+ */
+export function restoreScenario(text: string): SavedScenario {
+  return JSON.parse(text) as SavedScenario;
+}
+
 export function parseScenario(text: string): SavedScenario {
   const scenario: unknown = JSON.parse(text);
   validateScenarioShape(scenario);

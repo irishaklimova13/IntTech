@@ -20,7 +20,11 @@ import {
   type CombatDiplomacy,
 } from '../game/combat/unitActions';
 import { createTargetSelector } from '../game/scenarios/targetSelection';
-import { parseScenario, serializeScenario } from '../game/scenarios/savedScenario';
+import {
+  parseScenario,
+  restoreScenario,
+  serializeScenario,
+} from '../game/scenarios/savedScenario';
 import {
   getFactionRelation,
   type FactionRelation,
@@ -1335,13 +1339,14 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     return true;
   };
 
-  // Field of the running scenario, kept so a replay begins from the same
-  // position instead of patching what survived the previous round.
+  // Opening of the round kept as text: LOAD_SCENARIO adopts the objects it is
+  // given, so every replay gets its own copy of the field.
   let scenarioOpening = '';
 
   const startScenario = () => {
-    if (isCustomScene.value) {
-      if (!isEditing.value) return;
+    // Only leaving the editor needs a checked map; a finished scenario is
+    // replayed from its opening snapshot.
+    if (isCustomScene.value && isEditing.value) {
       if (!entities.value.some(isPlayerEntity)) {
         gameMessage.value = 'Добавьте объекты игрока перед запуском.';
         return;
@@ -1354,7 +1359,7 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
     if (!isGameOver.value) {
       scenarioOpening = serializeScenario(gameState.value);
     } else if (scenarioOpening) {
-      store.commit('game/LOAD_SCENARIO', parseScenario(scenarioOpening));
+      store.commit('game/LOAD_SCENARIO', restoreScenario(scenarioOpening));
       store.commit('game/CONFIGURE_RANDOM', random);
     }
 
