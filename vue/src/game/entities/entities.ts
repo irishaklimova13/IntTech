@@ -122,7 +122,6 @@ export const updateEntityIdCounter = (entities: Entity[]): void => {
   }
 };
 
-// Keep the existing hp/maxHp names as the single storage used by legacy code.
 const healthAliases = {
   hp: 100,
   maxHp: 100,
@@ -204,7 +203,6 @@ const attackDamageAccessor = {
   },
 };
 
-// Object spread copies accessor values, so frame copies must restore the aliases.
 export const restoreEntityCharacteristics = <T extends Entity>(entity: T): T => {
   if (!Number.isFinite(entity.maxHp) && Number.isFinite(entity.maxHealth)) {
     entity.maxHp = Math.max(0, entity.maxHealth);
@@ -335,7 +333,6 @@ export const isWorker = (
   );
 };
 
-/** A camp is described by its type, yet health still arrives by its old names. */
 type BuildingCharacteristics = Partial<BuildingType> & { health?: number; maxHealth?: number };
 
 export const createBuilding = (

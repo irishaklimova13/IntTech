@@ -216,7 +216,6 @@ export function createUnitActions(
   const inRange = (unit: Unit, target: Entity): boolean =>
     canStrike(entities, unit, target) && canSee(unit, target);
 
-  /** Road to the nearest free attack position, claiming a reserved one while it works. */
   const approach = (unit: Unit, target: Entity, reserve = false): AttackRoute | null => {
     const kept = slots.get(unit.id);
     const route = approachRoute(entities, slots, unit, target, {
@@ -259,7 +258,6 @@ export function createUnitActions(
     }
   };
 
-  // A move order always wins over automatic retaliation, including during a swing.
   const cancel = (unit: Unit) => {
     const medicineState = medicine(unit);
     medicineState.drinking = 0;
@@ -302,7 +300,6 @@ export function createUnitActions(
     medicineState.drinking = 0;
     medicineState.pending = false;
     effect(unit.id).healing = 0;
-    // The order wipes the position held for the previous target.
     finish(unit, false, false);
     orders.set(unit.id, {
       targetId: target.id,
@@ -584,7 +581,6 @@ export function createUnitActions(
       }
 
       const scanRange = Math.max(AGGRO_RANGE, unit.attackRange);
-      // A fighter holding ground never leaves it, but he shoots whatever he reaches.
       const holds = unit.stance === 'hold';
       const targetable = (enemy: Entity): boolean =>
         (enemy.kind === 'building' || !enemy.transportId) &&
@@ -600,7 +596,6 @@ export function createUnitActions(
       const soldiers = entities
         .filter((enemy): enemy is Unit => enemy.kind === 'unit' && targetable(enemy))
         .sort(byDistance);
-      // Fighters are attacked first: camps are probed only once nobody is left.
       const camps = soldiers.length === 0
         ? entities
             .filter((enemy): enemy is Building =>
@@ -613,14 +608,12 @@ export function createUnitActions(
         const route = withinRange ? null : approach(unit, enemy);
 
         if (withinRange || route) {
-          // A march shares its encounter with nearby comrades, as a hand-given attack.
           if (begin(unit, enemy, true, route ?? undefined) && marches.has(unit.id)) {
             defend(enemy, unit);
           }
           break;
         }
 
-        // A wall stands still: a road that failed is not worth walking again soon.
         ignored.set(
           `${unit.id}:${enemy.id}`,
           clock + (enemy.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
@@ -630,7 +623,6 @@ export function createUnitActions(
   };
 
   const processAttackOrders = (dt: number): CombatImpact[] => {
-    // Collect impacts before applying them: equal duelists can land a final hit together.
     const impacts: CombatImpact[] = [];
 
     for (const [id, order] of orders) {
@@ -655,8 +647,6 @@ export function createUnitActions(
         continue;
       }
 
-      // The leash is measured to the target centre: the far wall of a big building is
-      // close even when its anchor corner is not.
       const aim = entityCenter(target);
       if (
         order.defensive &&
@@ -689,7 +679,6 @@ export function createUnitActions(
         }
         order.stuck = unit.path.length > 0 ? 0 : order.stuck + dt;
         if (order.stuck > STUCK_TIMEOUT) {
-          // A wall stays put: its road is forgotten far longer than a soldier's.
           ignored.set(
             `${id}:${target.id}`,
             clock + (target.kind === 'building' ? SIEGE_RETRY_DELAY : IGNORE_DURATION),
@@ -884,7 +873,6 @@ export function createUnitActions(
       (medicines.get(id)?.drinking ?? 0) > 0,
     tick,
     effect,
-    // Re-issuing an order against the current target keeps the prepared blow.
     isAttacking: (id: string, targetId?: string) =>
       orders.has(id) && (targetId === undefined || orders.get(id)?.targetId === targetId),
     getAttackSlot: (id: string) => slots.get(id)?.point,

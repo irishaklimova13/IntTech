@@ -264,8 +264,6 @@ const startNextQueuedCommand = (
         combat,
       );
     }
-
-    // Skip unsupported or invalid commands.
   }
 };
 
@@ -297,8 +295,6 @@ const isBuildingPositionFree = (
   const candidate = { ...building, x, y };
   const size = Math.max(1, Math.round(building.sizeTiles));
 
-  // Buildings occupy a sizeTiles × sizeTiles footprint, not just one tile.
-  // Keep the entire footprint inside the playable map.
   if (
     !isInsideMap(x, y) ||
     !isInsideMap(x + size - 1, y + size - 1)
@@ -674,8 +670,6 @@ const handleAttackOrHealRequest = (
   if (event.type === 'ATTACK_REQUESTED') {
     delete unit.boardingTargetId;
     unit.commandsQueue = [];
-    // Re-issuing an order against the target a fighter is already swinging at must not
-    // discard the prepared blow: cancelling leaves the paid cooldown behind.
     if (!combat.isAttacking(unit.id, event.targetId)) {
       combat.cancel(unit);
     }
@@ -743,7 +737,6 @@ const handleMoveRequest = (
     return;
   }
 
-  // A regular move order replaces the current order.
   entity.commandsQueue = [];
   entity.activeCommand = null;
   entity.path = [];
@@ -755,7 +748,6 @@ const handleMoveRequest = (
     combat,
   );
 };
-
 
 const applyEvents = (
   entities: Entity[],
@@ -1054,7 +1046,6 @@ const findSafeUnitStep = (
     };
   }
 
-  // Preserve the detour side between frames to avoid jitter.
   const sideX = -dy / distance;
   const sideY = dx / distance;
 
@@ -1160,7 +1151,6 @@ const advanceMovement = (
     let target = entity.path[0]!;
 
     if (entity.kind === 'unit') {
-      // Validate the path after collision displacement.
       if (
         !isPathSegmentClear(
           entity,
@@ -1329,14 +1319,12 @@ export const advanceFrame = (
   combat?: Combat,
   resources?: FrameResources,
 ): Entity[] => {
-  // Prepare the next frame state.
   const entities = currentEntities.map(cloneFrameEntity);
 
   combat?.setEntities(entities);
   combat?.setDiplomacy(resources?.diplomacy);
   combat?.setVisibility(resources?.canSeeTarget);
 
-  // Process all pending game events.
   applyEvents(entities, pendingEvents, combat, resources);
 
   const dt = Math.max(
@@ -1344,7 +1332,6 @@ export const advanceFrame = (
     Math.min(deltaSeconds, MAX_FRAME_DELTA),
   );
 
-  // Update gameplay systems.
   updateTransports(entities, combat, resources?.diplomacy);
   const destroyedEvents: GameEvent[] = [];
   combat?.setOnDestroyed((attacker, target) => {
@@ -1392,7 +1379,6 @@ export const advanceFrame = (
   resolveEntityCollisions(entities);
   updateTransports(entities, combat, resources?.diplomacy);
 
-  // Update unit presentation using the previous frame.
   const previous = new Map(
     currentEntities.map(
       (entity) => [entity.id, entity],

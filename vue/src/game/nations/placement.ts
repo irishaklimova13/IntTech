@@ -1,4 +1,3 @@
-
 import { createBuilding, createUnit, type Entity, type Unit } from '../entities/entities';
 import {
   canTraverseTerrain,

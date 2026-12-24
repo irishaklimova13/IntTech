@@ -22,11 +22,6 @@ const closestTo = (
   .slice()
   .sort((first, second) => combatDistance(unit, first) - combatDistance(unit, second))[0];
 
-/**
- * Scenario AI: every enemy fighter is given somebody to attack; the orders come back
- * to the caller. Camp reachability costs a route, so it is cached per attack profile,
- * tile and camp: routes start at a whole tile.
- */
 export const createTargetSelector = (playerFactionId: () => number) => {
   const sieges = new Map<string, { until: number; ok: boolean }>();
 
@@ -82,14 +77,11 @@ export const createTargetSelector = (playerFactionId: () => number) => {
         }
       }
 
-      // A rival nobody can walk up to is skipped: camps must not wait behind an
-      // order that can never be carried out.
       const rival = closestTo(unit, units.filter(
         (other) => other.id !== unit.id &&
           isEnemy(unit, other, diplomacy) &&
           canReachTarget(unit, other, alive),
       ));
-      // Camps are probed only once nobody is left to fight.
       const target = rival ?? closestTo(unit, camps.filter(
         (camp) => isEnemy(unit, camp, diplomacy) &&
           campIsAttackable(unit, camp, alive, now),

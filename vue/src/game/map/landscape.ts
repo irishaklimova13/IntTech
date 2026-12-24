@@ -61,7 +61,6 @@ const addBorderTrees = (decor: DecorItem[]): void => {
     decor.push({ id, x, y, kind: 'tree', variant: tileVariation(x, y) % 3 });
   };
 
-  // Trees stay outside the playable footprint.
   for (let x = minX - 1; x <= maxX + 1; x += 2) {
     addTree(x, minY - 1);
     addTree(x, maxY + 1);

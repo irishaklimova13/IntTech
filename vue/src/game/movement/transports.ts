@@ -99,7 +99,6 @@ export function updateTransports(
         unit.y = boat.y;
         unit.path = [];
       } else {
-        // Wreck near shore evacuates; open water does not spawn land units in water.
         const wreck = {
           ...unit,
           id: unit.transportId,

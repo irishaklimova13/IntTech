@@ -636,8 +636,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* Idle breathing, drinking and the move marker run on wall clock time, so a
-   frozen scenario holds them in place just like the simulation itself. */
 .sim-paused :deep(*),
 .sim-paused :deep(*)::before,
 .sim-paused :deep(*)::after {

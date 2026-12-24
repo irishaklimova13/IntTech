@@ -11,7 +11,6 @@ export function createCombatVisuals(items: CombatVisual[]) {
   let sequence = 0;
   return {
     add(event: CombatVisualEvent) {
-      // Prefer dropping a short splash before removing older remains in huge battles.
       if (items.length >= 256) {
         const splash = items.findIndex(e => e.kind !== 'death');
         items.splice(splash < 0 ? 0 : splash, 1);

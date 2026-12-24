@@ -1,4 +1,3 @@
-
 import type { Entity } from '../entities/entities';
 import type { Faction, FactionId } from './types';
 

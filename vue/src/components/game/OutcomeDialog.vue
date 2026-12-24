@@ -50,7 +50,6 @@ defineProps<{ game: RtsGame }>();
 
 const resourceTypes = Object.keys(RESOURCE_NAMES) as ResourceType[];
 
-// Swapping maps wipes the current one, so the page is asked to confirm.
 const emit = defineEmits<{ newMap: []; standard: [] }>();
 </script>
 

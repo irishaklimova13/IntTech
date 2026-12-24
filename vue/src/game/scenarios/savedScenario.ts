@@ -98,7 +98,6 @@ function validateMap(map: unknown): asserts map is MapModel {
   }
 }
 
-// Semantic checks follow validateScenarioShape in parseScenario.
 function validateFactions(scenario: SavedScenario): void {
   const { factions, playerFactionId, nextFactionId, factionRelations } = scenario;
   if (!factions.length) throw new Error('Некорректные данные наций.');
@@ -474,10 +473,6 @@ export function serializeScenario(state: GameState): string {
   return JSON.stringify(createSavedScenario(state), null, 2);
 }
 
-/**
- * Loads back a copy made by serializeScenario. The copy comes from our own
- * state, so editor rules such as grid placement are not re-checked here.
- */
 export function restoreScenario(text: string): SavedScenario {
   return JSON.parse(text) as SavedScenario;
 }

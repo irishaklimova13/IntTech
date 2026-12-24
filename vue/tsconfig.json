@@ -27,8 +27,6 @@
       "@/*": [
         "./src/*"
       ],
-      // vuex publishes its declarations in "typings", which exports-based
-      // module resolution ignores, so the entry point is mapped by hand.
       "vuex": [
         "./node_modules/vuex/types/index.d.ts"
       ]
