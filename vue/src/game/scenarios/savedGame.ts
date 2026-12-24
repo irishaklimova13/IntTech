@@ -4,6 +4,8 @@ import { createSavedScenario, parseScenario, type SavedScenario } from './savedS
 
 export interface SavedGame {
   version: 1;
+  scenarioOpening: string;
+  isCustomScene: boolean;
   scenario: SavedScenario;
   combat: CombatSnapshot;
   events: GameEvent[];
@@ -18,7 +20,8 @@ export interface SavedGame {
 export function serializeGame(
   state: GameState,
   combat: CombatSnapshot,
-  timers: Pick<SavedGame, 'scenarioTime' | 'scenarioAttackTimer' | 'aiRecruitTimer'>,
+  timers: Pick<SavedGame, 'scenarioTime' | 'scenarioAttackTimer' |
+  'aiRecruitTimer' | 'scenarioOpening' | 'isCustomScene'>,
 ): string {
   const game: SavedGame = {
     version: 1,
@@ -85,6 +88,12 @@ export function parseGame(text: string): SavedGame {
       !value.completedMarketExchanges.every(id => typeof id === 'string')) {
     throw new Error('Некорректные данные событий.');
   }
+  if (typeof value.scenarioOpening !== 'string' ||
+    !value.scenarioOpening ||
+    typeof value.isCustomScene !== 'boolean') {
+  throw new Error('Отсутствует начальное состояние сценария.');
+  }
+  parseScenario(value.scenarioOpening, true);
   validateCombat(value.combat);
   const scenario = parseScenario(JSON.stringify(value.scenario), true);
   return { ...value, scenario } as unknown as SavedGame;

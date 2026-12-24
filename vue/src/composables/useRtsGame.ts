@@ -1094,6 +1094,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
         scenarioTime: scenarioTime.value,
         scenarioAttackTimer,
         aiRecruitTimer,
+        scenarioOpening,
+        isCustomScene: isCustomScene.value,
       });
       const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const link = document.createElement('a');
@@ -1119,7 +1121,8 @@ export const useRtsGame = (random: () => number = Math.random, suppliedStore?: S
       store.commit('game/LOAD_GAME_DATA', saved);
       sceneInitialized = true;
       isEditing.value = false;
-      isCustomScene.value = false;
+      isCustomScene.value = saved.isCustomScene;
+      scenarioOpening = saved.scenarioOpening;
       resetSceneControls();
       scenarioTime.value = saved.scenarioTime;
       scenarioAttackTimer = saved.scenarioAttackTimer;
