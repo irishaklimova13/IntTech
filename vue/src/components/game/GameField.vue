@@ -2,7 +2,7 @@
   <div
     ref="viewportRef"
     class="viewport"
-    :class="{ 'sim-paused': game.gameStatus.value === 'paused' }"
+    :class="{ 'sim-paused': game.gameStatus.value === 'paused' || game.isEditing.value }"
     @mousedown="onMouseDown"
     @mousemove="onMouseMove"
     @mouseup="onMouseUp"
@@ -14,11 +14,11 @@
 
     <div class="world" :style="worldStyle">
       <div
-        v-for="tile in mapTiles"
+        v-for="tile in terrainViews"
         :key="`tile-${tile.x}-${tile.y}`"
         class="terrain-tile"
-        :class="`terrain-${tile.terrain}`"
-        :style="terrainTileStyle(tile.x, tile.y)"
+        :class="`fog-${tile.visibility}`"
+        :style="terrainTileStyle(tile.x, tile.y, tile.color)"
       ></div>
 
       <div
@@ -32,6 +32,21 @@
           :kind="decoration.kind"
           :variant="decoration.variant"
         />
+      </div>
+
+      <div
+        v-for="resource in resourceViews"
+        :key="`resource-${resource.id}`"
+        class="resource-source"
+        :style="positionStyle(resource.left, resource.top)"
+      >
+        <span
+          class="resource-icon"
+          :class="`resource-${resource.type}`"
+        >{{ resourceIcons[resource.type] }}</span>
+        <span class="resource-label">{{
+          RESOURCE_NAMES[resource.type]
+        }}: {{ resource.amount }}</span>
       </div>
 
       <svg class="paths-layer" width="100%" height="100%">
@@ -132,6 +147,21 @@
       </div>
 
       <div
+        v-for="building in rememberedViews"
+        :key="`memory-${building.id}`"
+        class="entity remembered-building"
+        :style="positionStyle(building.left, building.top)"
+      >
+        <HouseSprite
+          :is-selected="false"
+          :size-tiles="building.sizeTiles"
+          :smoke="false"
+          :hit="false"
+          :color="building.color"
+        />
+      </div>
+
+      <div
         v-for="view in entityViews"
         :key="view.id"
         class="entity"
@@ -151,6 +181,7 @@
           :rest="isResting(view.ent)"
           :strike="(effects[view.id]?.strike ?? 0) > 0"
           :facing-left="facingLeft(view.id)"
+          :facing-direction="facingDirection(view.id)"
           :healing="(effects[view.id]?.healing ?? 0) > 0"
           :ultimate="(effects[view.id]?.ultimate ?? 0) > 0"
         />
@@ -162,6 +193,14 @@
           :hit="(effects[view.id]?.hit ?? 0) > 0"
           :color="view.ent.color"
         />
+        <span
+          v-if="view.ent.kind === 'unit' && view.ent.role === 'worker'"
+          class="entity-role"
+        >Рабочий</span>
+        <span
+          v-if="view.ent.kind === 'building' && view.ent.typeId === 'warehouse'"
+          class="entity-role"
+        >Склад</span>
         <div
           v-if="showHealth(view.ent)"
           class="health"
@@ -173,18 +212,6 @@
       </div>
     </div>
 
-    <GameMiniMap
-      :camera-world="game.cameraWorld.value"
-      :entities="entities"
-      :map-tiles="mapTiles"
-      @center="centerCamera"
-    />
-    <SelectedEntitiesPanel
-      :entities="game.selectedEntities.value"
-      :unit-status="game.unitStatus"
-      :orders-blocked="!game.canCommand.value"
-      @self-destruct="game.selfDestruct"
-    />
     <div class="selection-box" :style="selectionBoxStyle"></div>
   </div>
 </template>
@@ -199,15 +226,15 @@ import type {
   Unit,
 } from '../../game/entities/entities';
 import type { CombatVisual } from '../../game/combat/combatVisuals';
+import { isBuildingVisible, TileVisibility } from '../../game/map/visibility';
 import { TILE_H, TILE_W, worldToIso } from '../../game/map/iso';
 import { isBridgeTile } from '../../game/map/terrain';
 import { landscapeDecor, tileColor } from '../../game/map/landscape';
 import CombatRemains from '../combat/CombatRemains.vue';
 import HouseSprite from '../entities/HouseSprite.vue';
-import SelectedEntitiesPanel from '../entities/SelectedEntitiesPanel.vue';
 import UnitSprite from '../entities/UnitSprite.vue';
 import LandscapeDecor from '../map/LandscapeDecor.vue';
-import GameMiniMap from './GameMiniMap.vue';
+import { RESOURCE_NAMES } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
@@ -224,7 +251,7 @@ const {
   zoom,
   viewportW,
   viewportH,
-  entities,
+  visibleEntities,
   markers,
   mapTiles,
   effects,
@@ -259,13 +286,22 @@ const gridStyle = computed(() => {
 
 const worldStyle = computed(() => ({ transform: `scale(${zoom.value})` }));
 
-const terrainTileStyle = (x: number, y: number): CSSProperties => {
-  const iso = worldToIso(x, y);
+const terrainViews = computed(() => mapTiles.value.map(tile => {
+  const visibility = props.game.tileVisibility(tile.x, tile.y);
   return {
-    left: `${iso.x - cameraX.value + viewportW.value / 2}px`,
-    top: `${iso.y - cameraY.value + viewportH.value / 2}px`,
-    backgroundColor: tileColor(x, y),
+    ...tile,
+    visibility,
+    color: visibility === TileVisibility.Unknown ? '#16191d' : tileColor(tile.x, tile.y),
   };
+}));
+
+const terrainTileStyle = (
+  x: number,
+  y: number,
+  color: string | undefined,
+): CSSProperties => {
+  const { left, top } = screenPosition(x, y);
+  return { ...positionStyle(left, top), backgroundColor: color };
 };
 
 const screenPosition = (x: number, y: number) => {
@@ -281,11 +317,28 @@ const positionStyle = (left: number, top: number): CSSProperties => ({
   top: `${top}px`,
 });
 
-const decoration = landscapeDecor();
-const decorViews = computed(() => decoration.map((item) => ({
-  ...item,
-  ...screenPosition(item.x, item.y),
-})));
+const resourceIcons = {
+  wood: '🌲',
+  stone: '🪨',
+  ore: '⛏',
+  gold: '🟡',
+} as const;
+const resourceViews = computed(() => props.game.resourceSources.value
+  .filter(resource => resource.amount > 0 &&
+    props.game.tileVisibility(resource.x, resource.y) === TileVisibility.Visible)
+  .map(resource => ({
+    ...resource,
+    ...screenPosition(resource.x, resource.y),
+  })));
+
+const decoration = computed(() =>
+  props.game.map.value.tiles.length > 0 ? landscapeDecor() : []);
+const decorViews = computed(() => decoration.value
+  .filter(item => props.game.tileVisibility(item.x, item.y) === TileVisibility.Visible)
+  .map((item) => ({
+    ...item,
+    ...screenPosition(item.x, item.y),
+  })));
 
 const rallyView = computed(() => {
   const point = selectedBuilding.value?.rallyPoint;
@@ -297,13 +350,23 @@ const rallyPointStyle = computed<CSSProperties>(() => ({
   color: selectedBuilding.value?.color,
 }));
 
-const entityViews = computed(() => entities.value
-  .filter((entity) => entity.kind !== 'unit' || !entity.transportId)
+const entityViews = computed(() => visibleEntities.value
   .map((ent) => {
     const offset = ent.kind === 'building' ? (ent.sizeTiles - 1) / 2 : 0;
     return { id: ent.id, ent, ...screenPosition(ent.x + offset, ent.y + offset) };
   })
   .sort((first, second) => first.top - second.top));
+
+const rememberedViews = computed(() => {
+  const memory = props.game.playerMapMemory.value;
+  if (!props.game.fogEnabled.value || !memory) return [];
+  return Object.values(memory.buildings)
+    .filter(building => !isBuildingVisible(props.game.map.value, memory.tiles, building))
+    .map(building => {
+      const offset = (building.sizeTiles - 1) / 2;
+      return { ...building, ...screenPosition(building.x + offset, building.y + offset) };
+    });
+});
 
 const buildingPreview = computed(() => {
   const type = props.selectedBuildingType;
@@ -321,23 +384,27 @@ const buildingPreview = computed(() => {
   };
 });
 
-const combatVisualViews = computed(() => combatVisuals.value.map((visual) => {
-  const position = screenPosition(visual.x, visual.y);
-  const from = worldToIso(
-    visual.fromX ?? visual.x,
-    visual.fromY ?? visual.y,
-  );
-  const target = worldToIso(visual.x, visual.y);
-  const progress = 1 - visual.ttl / visual.duration;
-  return {
-    ...visual,
-    ...position,
-    arrowX: (from.x - target.x) * (1 - progress),
-    arrowY: (from.y - target.y) * (1 - progress),
-    arrowAngle: Math.atan2(target.y - from.y, target.x - from.x)
-      * 180 / Math.PI,
-  };
-}));
+const combatVisualViews = computed(() => combatVisuals.value
+  .filter(visual => props.game.tileVisibility(visual.x, visual.y) === TileVisibility.Visible &&
+    props.game.tileVisibility(visual.fromX ?? visual.x, visual.fromY ?? visual.y) ===
+      TileVisibility.Visible)
+  .map((visual) => {
+    const position = screenPosition(visual.x, visual.y);
+    const from = worldToIso(
+      visual.fromX ?? visual.x,
+      visual.fromY ?? visual.y,
+    );
+    const target = worldToIso(visual.x, visual.y);
+    const progress = 1 - visual.ttl / visual.duration;
+    return {
+      ...visual,
+      ...position,
+      arrowX: (from.x - target.x) * (1 - progress),
+      arrowY: (from.y - target.y) * (1 - progress),
+      arrowAngle: Math.atan2(target.y - from.y, target.x - from.x)
+        * 180 / Math.PI,
+    };
+  }));
 
 type CombatVisualView = CombatVisual & {
   left: number;
@@ -360,7 +427,7 @@ const markerViews = computed(() => markers.value.map((marker) => ({
   ...screenPosition(marker.x, marker.y),
 })));
 
-const unitPaths = computed(() => entities.value
+const unitPaths = computed(() => visibleEntities.value
   .filter((entity): entity is Unit =>
     entity.kind === 'unit' && entity.isSelected && entity.path.length > 0)
   .map((unit) => {
@@ -378,7 +445,7 @@ const unitPaths = computed(() => entities.value
     };
   }));
 
-const queuedTargets = computed(() => entities.value
+const queuedTargets = computed(() => visibleEntities.value
   .filter((entity): entity is Unit => entity.kind === 'unit' && entity.isSelected)
   .flatMap((unit) => unit.commandsQueue
     .filter((command) => command.type === 'MOVE')
@@ -397,6 +464,11 @@ const isResting = (unit: Unit): boolean =>
 const facingLeft = (unitId: string): boolean | undefined =>
   props.game.isAttacking(unitId)
     ? effects.value[unitId]?.facingLeft
+    : undefined;
+
+const facingDirection = (unitId: string): number | undefined =>
+  props.game.isAttacking(unitId)
+    ? effects.value[unitId]?.facingDirection
     : undefined;
 
 const showHealth = (entity: Entity): boolean =>
@@ -450,7 +522,9 @@ const onMouseDown = (event: MouseEvent) => {
   pressedButton = event.button;
   selectionStart.value = point;
   selectionEnd.value = point;
-  if (event.button === 0 && !props.selectedBuildingType) {
+  if (event.button === 0 && props.game.isEditing.value) {
+    paintAt(point);
+  } else if (event.button === 0 && !props.selectedBuildingType) {
     isSelecting.value = true;
   } else if (event.button === 1) {
     props.game.beginPan(point.x, point.y);
@@ -458,11 +532,25 @@ const onMouseDown = (event: MouseEvent) => {
   }
 };
 
+const tileAt = (point: { x: number; y: number }) => {
+  const world = props.game.screenToWorld(point.x, point.y);
+  return { x: Math.round(world.x), y: Math.round(world.y) };
+};
+
+const paintAt = (point: { x: number; y: number }) => {
+  const tile = tileAt(point);
+  props.game.paintTerrain(tile.x, tile.y);
+};
+
 const onMouseMove = (event: MouseEvent) => {
   const point = localCoordinates(event);
+  const tool = props.game.editorTool.value;
+  const painting = tool === 'terrain' || tool === 'bridge' || tool === 'removeBridge';
+  if (props.game.isEditing.value && painting && pressedButton === 0 && (event.buttons & 1)) {
+    paintAt(point);
+  }
   if (props.selectedBuildingType) {
-    const world = props.game.screenToWorld(point.x, point.y);
-    previewTile.value = { x: Math.round(world.x), y: Math.round(world.y) };
+    previewTile.value = tileAt(point);
   }
   if (isSelecting.value) selectionEnd.value = point;
   if (pressedButton === 1) props.game.movePan(point.x, point.y);
@@ -470,12 +558,8 @@ const onMouseMove = (event: MouseEvent) => {
 
 const buildAt = (point: { x: number; y: number }) => {
   if (!props.selectedBuildingType) return;
-  const world = props.game.screenToWorld(point.x, point.y);
-  props.game.placeBuilding(
-    props.selectedBuildingType,
-    Math.round(world.x),
-    Math.round(world.y),
-  );
+  const tile = tileAt(point);
+  props.game.placeBuilding(props.selectedBuildingType, tile.x, tile.y);
 };
 
 const finishSelection = (event: MouseEvent, point: { x: number; y: number }) => {
@@ -494,6 +578,8 @@ const onMouseUp = (event: MouseEvent) => {
   const point = localCoordinates(event);
   if (event.button === 1) {
     props.game.endPan();
+  } else if (props.game.isEditing.value) {
+    isSelecting.value = false;
   } else if (event.button === 0 && props.selectedBuildingType) {
     buildAt(point);
   } else if (event.button === 0) {
@@ -510,18 +596,13 @@ const onMouseLeave = (event: MouseEvent) => {
   if (pressedButton === 1) onMouseUp(event);
   isSelecting.value = false;
   previewTile.value = null;
+  pressedButton = -1;
 };
 
 const onWheel = (event: WheelEvent) => {
   event.preventDefault();
   const point = localCoordinates(event);
   props.game.zoomAt(point.x, point.y, event.deltaY < 0 ? 1.15 : 0.87);
-};
-
-const centerCamera = (worldX: number, worldY: number) => {
-  const iso = worldToIso(worldX, worldY);
-  cameraX.value = iso.x;
-  cameraY.value = iso.y;
 };
 
 const cancelBuildingWithEscape = (event: KeyboardEvent) => {
@@ -555,8 +636,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* Idle breathing, drinking and the move marker run on wall clock time, so a
-   frozen scenario holds them in place just like the simulation itself. */
 .sim-paused :deep(*),
 .sim-paused :deep(*)::before,
 .sim-paused :deep(*)::after {
@@ -594,6 +673,16 @@ onUnmounted(() => {
   transform: translate(-50%, -50%);
 }
 
+.fog-1 {
+  filter: brightness(0.45);
+}
+
+.remembered-building {
+  opacity: 0.55;
+  filter: grayscale(0.8);
+  pointer-events: none;
+}
+
 .terrain-land {
   background: #54744c;
 }
@@ -614,6 +703,58 @@ onUnmounted(() => {
 
 .landscape-decor.tree {
   z-index: 2;
+}
+
+.resource-source {
+  position: absolute;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.resource-icon {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e5e7eb;
+  border-radius: 50%;
+  background: #24352b;
+  font-size: 17px;
+}
+
+.resource-stone {
+  background: #52525b;
+}
+
+.resource-ore {
+  background: #475569;
+}
+
+.resource-gold {
+  background: #854d0e;
+}
+
+.resource-label,
+.entity-role {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #172033;
+  color: #fff;
+  font-size: 10px;
+  pointer-events: none;
+}
+.entity-role {
+  top: 6px;
 }
 
 .paths-layer {

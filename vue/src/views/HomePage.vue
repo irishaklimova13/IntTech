@@ -1,6 +1,28 @@
 <template>
   <div class="rts-container">
-    <GameControls
+    <div class="editor-switch">
+      <button v-if="!game.isEditing.value" @click="openEditor">Редактор карт</button>
+      <MapEditor v-else :game="game" @close="confirmStandardMap" />
+    </div>
+    <GameControls v-if="!game.isEditing.value" :game="game" />
+
+    <div class="play-area">
+      <ScenarioPanel v-if="!game.isEditing.value" :game="game" />
+      <GameField
+        :game="game"
+        :selected-building-type="selectedBuildingType"
+        @cancel-building="cancelBuilding"
+      />
+      <OutcomeDialog
+        v-if="game.isGameOver.value"
+        :game="game"
+        @new-map="confirmNewMap"
+        @standard="confirmStandardMap"
+      />
+    </div>
+
+    <BottomCommandBar
+      v-if="!game.isEditing.value"
       :game="game"
       :building-types="BUILDING_TYPES"
       :is-build-menu-open="isBuildMenuOpen"
@@ -8,22 +30,19 @@
       @toggle-build-menu="toggleBuildMenu"
       @select-building="selectBuildingType"
     />
-    <ScenarioPanel :game="game" />
-    <GameField
-      :game="game"
-      :selected-building-type="selectedBuildingType"
-      @cancel-building="cancelBuilding"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import MapEditor from '../components/game/MapEditor.vue';
 import { useRtsGame } from '../composables/useRtsGame';
 import type { BuildingType } from '../game/entities/entities';
 import { BUILDING_TYPES } from '../game/entities/buildings';
+import BottomCommandBar from '../components/game/BottomCommandBar.vue';
 import GameControls from '../components/game/GameControls.vue';
 import GameField from '../components/game/GameField.vue';
+import OutcomeDialog from '../components/game/OutcomeDialog.vue';
 import ScenarioPanel from '../components/game/ScenarioPanel.vue';
 
 const game = useRtsGame();
@@ -41,6 +60,24 @@ const toggleBuildMenu = () => {
 
 const selectBuildingType = (type: BuildingType) => {
   selectedBuildingType.value = type;
+  isBuildMenuOpen.value = false;
+};
+const openEditor = () => {
+  cancelBuilding();
+  isBuildMenuOpen.value = false;
+  game.openEditor();
+};
+
+const confirmNewMap = () => {
+  if (window.confirm('Заменить текущую карту новой?')) {
+    game.createCustomScene(game.map.value.sections);
+  }
+};
+
+const confirmStandardMap = () => {
+  if (window.confirm('Вернуться к стандартной карте? Изменения будут потеряны.')) {
+    game.loadStandardScene();
+  }
 };
 </script>
 
@@ -55,5 +92,18 @@ const selectBuildingType = (type: BuildingType) => {
   color: #f8fafc;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   user-select: none;
+}
+
+.editor-switch {
+  padding: 8px;
+  background: #24352b;
+}
+
+.play-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
 }
 </style>

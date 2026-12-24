@@ -2,7 +2,7 @@
   Index
 
   <div>
-    <RouterLink :to="{ name: $routes.EXAMPLE }">
+    <RouterLink :to="{ name: 'EXAMPLE' }">
      To Example
     </RouterLink>
   </div>

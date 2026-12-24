@@ -1,276 +1,451 @@
 <template>
-  <header class="hud-bar">
-    <div class="stats">
-      <span>
-        Камера:
-        <strong>({{ cameraWorld.x }}, {{ cameraWorld.y }})</strong>
-      </span>
-      <span>Зум: <strong>{{ game.zoomDisplay.value }}x</strong></span>
-      <span>Сущностей: <strong>{{ game.entityCount.value }}</strong></span>
+  <header class="top-hud">
+    <div class="hud-left">
+      <div class="player-badge">
+        <span
+          class="player-dot"
+          :style="{ background: playerFaction?.color ?? '#3b82f6' }"
+        ></span>
+        <strong>{{ playerFaction?.name ?? 'Игрок' }}</strong>
+      </div>
+
+      <div class="resource-strip" aria-label="Ресурсы игрока">
+        <span
+          v-for="resource in resourceTypes"
+          :key="resource"
+          class="resource-pill"
+          :title="RESOURCE_NAMES[resource]"
+        >
+          <span class="resource-icon">{{ resourceIcons[resource] }}</span>
+          <strong>{{ playerResources[resource] ?? 0 }}</strong>
+        </span>
+      </div>
     </div>
 
-    <div class="actions">
-      <template v-if="game.selectedBuilding.value">
-        <span class="spawn-label">{{ producerLabel }}</span>
-        <select
-          v-if="game.selectedBuilding.value.spawnType !== 'water'"
-          :value="game.spawnWeapon.value"
-          aria-label="Тип бойца"
-          @change="changeWeapon"
-        >
-          <option v-for="weapon in LAND_WEAPONS" :key="weapon" :value="weapon">
-            {{ WEAPONS[weapon].name }}
-          </option>
-        </select>
+    <div class="hud-right">
+      <span
+        class="status-chip"
+        :class="`status-${game.gameStatus.value}`"
+        :title="gameStatusLabel"
+      >
+        <span class="status-dot"></span>
+        <span>{{ scenarioTimeLabel }}</span>
+      </span>
+
+      <button
+        v-if="game.gameStatus.value === 'ready'"
+        class="btn-start"
+        type="button"
+        @click="game.startScenario"
+      >
+        ▶ Старт
+      </button>
+
+      <button
+        class="icon-btn"
+        type="button"
+        :disabled="!canTogglePause"
+        :title="pauseButtonTitle"
+        :aria-label="pauseButtonTitle"
+        @click="game.togglePause"
+      >
+        {{ game.gameStatus.value === 'paused' ? '▶' : '⏸' }}
+      </button>
+
+      <div class="popover-anchor">
         <button
-          class="btn-reset"
+          class="icon-btn"
+          :class="{ active: openPopover === 'settings' }"
           type="button"
-          :disabled="ordersBlocked || game.selectedProducerCount.value >= game.PRODUCER_LIMIT"
-          @click="game.spawnUnit()"
+          title="Камера и параметры"
+          aria-label="Камера и параметры"
+          @click="togglePopover('settings')"
         >
-          {{ spawnButtonLabel }}
+          ⚙
         </button>
-      </template>
-      <span v-else class="spawn-label">Выберите здание для спавна</span>
 
-      <span role="status">{{ game.spawnMessage.value }}</span>
-      <button
-        v-if="game.selectedBoat.value"
-        class="btn-reset"
-        type="button"
-        :disabled="ordersBlocked || !game.passengerCount.value"
-        :title="tooltips.disembark"
-        @click="game.disembarkSelected"
-      >
-        Высадить ({{ game.passengerCount.value }}/{{ game.BOAT_CAPACITY }})
-      </button>
-      <button
-        class="btn-reset"
-        type="button"
-        :disabled="ordersBlocked"
-        :title="tooltips.hold"
-        @click="game.holdSelected"
-      >
-        Держать позицию
-      </button>
-      <button
-        class="btn-reset"
-        type="button"
-        :aria-pressed="game.looseFormation.value"
-        @click="toggleLooseFormation"
-      >
-        {{ formationLabel }}
-      </button>
-      <button
-        class="btn-reset"
-        type="button"
-        :disabled="ordersBlocked"
-        :title="tooltips.heal"
-        @click="game.healSelected"
-      >
-        Выпить лекарство
-      </button>
-      <span class="heal-message" role="status">
-        {{ game.healMessage.value }}
-      </span>
-      <button
-        class="btn-reset"
-        type="button"
-        title="Следующий приказ движения будет с атакой"
-        :aria-pressed="game.attackMoveMode.value"
-        :class="{ 'mode-active': game.attackMoveMode.value }"
-        @click="toggleAttackMove"
-      >
-        Идти с атакой
-      </button>
+        <div v-if="openPopover === 'settings'" class="hud-popover">
+          <div class="popover-title">Камера и сцена</div>
+          <div class="meta-row">
+            <span>Камера</span>
+            <strong>({{ cameraWorld.x }}, {{ cameraWorld.y }})</strong>
+          </div>
+          <div class="meta-row">
+            <span>Зум</span>
+            <strong>{{ game.zoomDisplay.value }}x</strong>
+          </div>
+          <div class="meta-row">
+            <span>Сущностей</span>
+            <strong>{{ game.entityCount.value }}</strong>
+          </div>
+          <div class="popover-actions">
+            <button
+              class="popover-btn"
+              type="button"
+              :disabled="!canTogglePause"
+              @click="game.saveGame"
+            >
+              Сохранить игру
+            </button>
+            <label class="popover-btn load-game">
+              Загрузить игру
+              <input
+                type="file"
+                accept=".json,application/json"
+                @change="loadGameFile"
+              >
+            </label>
+            <button
+              class="popover-btn"
+              type="button"
+              @click="game.resetCamera"
+            >
+              Центрировать камеру
+            </button>
+            <button
+              class="popover-btn"
+              :class="{ pressed: game.looseFormation.value }"
+              type="button"
+              @click="toggleLooseFormation"
+            >
+              {{ formationLabel }}
+            </button>
+          </div>
+        </div>
+      </div>
 
-      <BuildingPanel
-        :building-types="buildingTypes"
-        :is-open="isBuildMenuOpen"
-        :selected-type="selectedBuildingType"
-        :orders-blocked="ordersBlocked"
-        @toggle="emit('toggle-build-menu')"
-        @select="emit('select-building', $event)"
-      />
+      <div class="popover-anchor">
+        <button
+          class="icon-btn"
+          :class="{ active: openPopover === 'help' }"
+          type="button"
+          title="Управление и подсказки"
+          aria-label="Управление и подсказки"
+          @click="togglePopover('help')"
+        >
+          ?
+        </button>
 
-      <button class="btn-reset" type="button" @click="game.resetCamera">
-        Центр
-      </button>
-    </div>
-
-    <div class="hints">
-      <span>{{ buildHint }}</span> ·
-      <span>
-        ПКМ по своей лодке — Посадка ·
-        ПКМ со зданием — Точка сбора
-      </span> ·
-      <span>Зажать ЛКМ — Рамка</span> ·
-      <span>
-        ПКМ — Идти / атаковать · Ctrl+ПКМ — Идти с атакой
-      </span> ·
-      <span>Shift + ПКМ — Очередь</span> ·
-      <span>Суша / вода — разные юниты</span> ·
-      <span>WASD — Камера</span>
+        <div v-if="openPopover === 'help'" class="hud-popover help-popover">
+          <div class="popover-title">Управление</div>
+          <ul class="help-list">
+            <li><strong>ЛКМ / рамка</strong> — выбор юнитов и зданий</li>
+            <li><strong>ПКМ по карте</strong> — движение</li>
+            <li><strong>ПКМ по врагу / зданию</strong> — атака</li>
+            <li><strong>Ctrl + ПКМ</strong> — идти с атакой</li>
+            <li><strong>Shift + ПКМ</strong> — очередь приказов</li>
+            <li><strong>ПКМ рабочим по ресурсу</strong> — добыча</li>
+            <li><strong>ПКМ по своей лодке</strong> — посадка</li>
+            <li><strong>WASD / колёсико</strong> — камера и масштаб</li>
+            <li><strong>Пробел</strong> — пауза / продолжить</li>
+          </ul>
+        </div>
+      </div>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
-import type { BuildingType } from '../../game/entities/entities';
-import type { WeaponType } from '../../game/combat/weapons';
-import { LAND_WEAPONS, WEAPONS } from '../../game/combat/weapons';
-import BuildingPanel from './BuildingPanel.vue';
+import type { ResourceType } from '../../game/entities/entities';
+import { RESOURCE_NAMES, createResourceStock } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
 const props = defineProps<{
   game: RtsGame;
-  buildingTypes: readonly BuildingType[];
-  isBuildMenuOpen: boolean;
-  selectedBuildingType: BuildingType | null;
 }>();
 
-const emit = defineEmits<{
-  'toggle-build-menu': [];
-  'select-building': [type: BuildingType];
-}>();
+const openPopover = ref<'settings' | 'help' | null>(null);
+
+const togglePopover = (target: 'settings' | 'help') => {
+  openPopover.value = openPopover.value === target ? null : target;
+};
+
+const resourceTypes: readonly ResourceType[] = ['wood', 'stone', 'ore', 'gold'];
+
+const resourceIcons: Record<ResourceType, string> = {
+  wood: '🌲',
+  stone: '🪨',
+  ore: '⛏',
+  gold: '🟡',
+};
+
+const statusLabels = {
+  ready: 'Ожидание',
+  running: 'Игра идёт',
+  paused: 'Пауза',
+  won: 'Победа',
+  lost: 'Поражение',
+  draw: 'Ничья',
+} as const;
+
+const playerFaction = computed(() =>
+  props.game.factions.value.find(
+    (faction) => faction.id === props.game.playerFactionId.value,
+  ),
+);
+
+const playerResources = computed(() => {
+  const factionId = props.game.playerFactionId.value;
+  return props.game.nationResourceStocks.value[factionId] ?? createResourceStock();
+});
 
 const cameraWorld = computed(() => props.game.cameraWorld.value);
 
-const tooltips = {
-  disembark: 'Высадка до четырёх бойцов '
-    + 'на свободный берег рядом',
-  hold: 'Оставаться на месте и атаковать '
-    + 'только доступных врагов',
-  heal: '35% HP за 2 с. Враги должны быть дальше 3 клеток. '
-    + 'Перерыв 12 с.',
-};
-
-// Orders are refused while the simulation is frozen, so the buttons say so.
-const ordersBlocked = computed(() => !props.game.canCommand.value);
-
-const formationLabel = computed(() => props.game.looseFormation.value
-  ? 'Рассыпной строй'
-  : 'Обычный строй');
-
-const producerLabel = computed(() => {
-  const building = props.game.selectedBuilding.value;
-  if (!building) return '';
-  const name = building.spawnType === 'water' ? 'Причал' : building.name;
-  return `${name} · ${props.game.selectedProducerCount.value}`
-    + `/${props.game.PRODUCER_LIMIT}`;
-});
-
-const spawnButtonLabel = computed(() =>
-  props.game.selectedBuilding.value?.spawnType === 'water'
-    ? 'Спустить лодку'
-    : 'Нанять бойца',
+const gameStatusLabel = computed(
+  () => statusLabels[props.game.gameStatus.value],
 );
 
-const buildHint = computed(() => props.selectedBuildingType
-  ? 'ЛКМ — Построить · ПКМ/Esc — Отмена'
-  : 'ЛКМ — Выбрать');
+const scenarioTimeLabel = computed(() => {
+  const totalSeconds = Math.floor(props.game.scenarioTime.value);
+  const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+  const seconds = (totalSeconds % 60).toString().padStart(2, '0');
+  return `${minutes}:${seconds}`;
+});
 
-const changeWeapon = (event: Event) => {
-  const select = event.target as HTMLSelectElement;
-  props.game.spawnWeapon.value = select.value as WeaponType;
-};
+const canTogglePause = computed(() => {
+  const status = props.game.gameStatus.value;
+  return status === 'running' || status === 'paused';
+});
+
+const pauseButtonTitle = computed(() =>
+  props.game.gameStatus.value === 'paused' ? 'Продолжить (Пробел)' : 'Пауза (Пробел)',
+);
+
+const formationLabel = computed(() =>
+  props.game.looseFormation.value ? 'Строй: рассыпной' : 'Строй: обычный',
+);
 
 const toggleLooseFormation = () => {
   props.game.looseFormation.value = !props.game.looseFormation.value;
 };
 
-const toggleAttackMove = () => {
-  props.game.attackMoveMode.value = !props.game.attackMoveMode.value;
+const loadGameFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!window.confirm('Заменить текущую игру сохранённой?')) return;
+  await props.game.loadGame(file);
 };
 </script>
 
 <style scoped>
-.hud-bar {
-  z-index: 10;
+.top-hud {
+  position: relative;
+  z-index: 30;
   display: flex;
   flex-shrink: 0;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  min-height: 60px;
-  padding: 10px 20px;
-  border-bottom: 2px solid #334155;
-  background: #1e293b;
-  font-size: 14px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid #334155;
+  background: #172334;
+  color: #f8fafc;
+  font-size: 13px;
+  gap: 12px;
+}
+
+.hud-left,
+.hud-right {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 
-.stats,
-.actions,
-.hints {
+.player-badge {
   display: flex;
   align-items: center;
+  gap: 7px;
+  padding-right: 10px;
+  border-right: 1px solid #334155;
   white-space: nowrap;
 }
 
-.stats span {
-  margin-right: 15px;
+.player-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.2);
 }
 
-.actions {
-  gap: 8px;
+.resource-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
-.actions select {
-  padding: 5px;
-  border: 1px solid #69806b;
-  border-radius: 4px;
-  background: #34443c;
-  color: #e6e9d9;
+.resource-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.resource-icon {
+  font-size: 14px;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.status-running .status-dot {
+  background: #22c55e;
+}
+
+.status-paused .status-dot {
+  background: #eab308;
+}
+
+.status-won .status-dot {
+  background: #4ade80;
+}
+
+.status-lost .status-dot {
+  background: #ef4444;
+}
+
+.btn-start {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #14b8a6;
+  border-radius: 6px;
+  background: #0f766e;
+  color: #f8fafc;
   font: inherit;
-}
-
-.hints {
-  color: #94a3b8;
-  font-size: 12px;
-  gap: 4px;
-}
-
-.spawn-label {
-  margin-right: 4px;
-  color: #cbd5e1;
-  font-size: 13px;
-}
-
-.btn-reset {
-  width: auto;
-  height: 30px;
-  padding: 0 12px;
-  border: 2px solid #475569;
-  border-radius: 4px;
-  background: #475569;
-  color: #fff;
-  font: inherit;
-  font-weight: bold;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.btn-reset:hover {
-  border-color: #f8fafc;
-  background: #334155;
+.btn-start:hover {
+  background: #115e59;
 }
 
-.btn-reset:disabled {
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  background: #243449;
+  color: #f8fafc;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled),
+.icon-btn.active {
+  border-color: #93c5fd;
+  background: #334863;
+}
+
+.icon-btn:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
 
-.mode-active {
+.popover-anchor {
+  position: relative;
+}
+
+.hud-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: 230px;
+  padding: 12px;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: rgba(23, 35, 52, 0.97);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.help-popover {
+  width: 290px;
+}
+
+.popover-title {
+  margin-bottom: 8px;
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.meta-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  color: #cbd5e1;
+}
+
+.popover-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.popover-btn {
+  padding: 6px 8px;
+  border: 1px solid #475569;
+  border-radius: 5px;
+  background: #334155;
+  color: #f8fafc;
+  font: inherit;
+  cursor: pointer;
+}
+
+.popover-btn:hover {
+  border-color: #94a3b8;
+  background: #3e4f66;
+}
+
+.popover-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.load-game input {
+  display: none;
+}
+
+.popover-btn.pressed {
+  border-color: #4ade80;
   background: #166534;
 }
 
-.heal-message {
-  max-width: 250px;
-  color: #86efac;
-  font-size: 11px;
-  white-space: normal;
+.help-list {
+  margin: 0;
+  padding-left: 16px;
+  line-height: 1.65;
+  color: #cbd5e1;
+}
+
+.help-list strong {
+  color: #f8fafc;
 }
 </style>
