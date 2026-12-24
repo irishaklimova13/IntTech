@@ -126,27 +126,51 @@ function validateFactions(scenario: SavedScenario): void {
   }
 }
 
-function validateEntityCommon(entity: unknown): asserts entity is Record<string, unknown> {
+function validateEntityCommon(
+  entity: unknown,
+  active: boolean,
+): asserts entity is Record<string, unknown> {
   if (!isRecord(entity) || !isText(entity.id) || !isText(entity.color) ||
-      !isInteger(entity.x) || !isInteger(entity.y) || !isAmount(entity.factionId) ||
+      !isFiniteNumber(entity.x) || !isFiniteNumber(entity.y) || !isAmount(entity.factionId) ||
       !isNonNegative(entity.hp) || !isNonNegative(entity.maxHp) ||
       entity.hp <= 0 || entity.hp > entity.maxHp || entity.health !== entity.hp ||
       entity.maxHealth !== entity.maxHp || typeof entity.isSelected !== 'boolean' ||
-      !isNonNegative(entity.speed) || !Array.isArray(entity.path) || entity.path.length ||
-      !Array.isArray(entity.commandsQueue) || entity.commandsQueue.length ||
-      entity.activeCommand !== null || (entity.groupId !== undefined &&
+      !isNonNegative(entity.speed) || !Array.isArray(entity.path) ||
+      !Array.isArray(entity.commandsQueue) || (entity.groupId !== undefined &&
       !isText(entity.groupId) && !isFiniteNumber(entity.groupId))) {
     throw new Error('Некорректные характеристики объекта.');
   }
+  if (!active && (!isInteger(entity.x) || !isInteger(entity.y) || entity.path.length ||
+      entity.commandsQueue.length || entity.activeCommand !== null)) {
+    throw new Error('Некорректное начальное состояние объекта.');
+  }
+  const validPoint = (value: unknown) => isRecord(value) &&
+    isFiniteNumber(value.x) && isFiniteNumber(value.y);
+  const validCommand = (value: unknown) => isRecord(value) && validPoint(value) &&
+    ['MOVE', 'ATTACK', 'ATTACK_MOVE', 'HEAL', 'BUILD'].includes(String(value.type)) &&
+    (value.targetId === undefined || isText(value.targetId));
+  if (!entity.path.every(validPoint) || !entity.commandsQueue.every(validCommand) ||
+      (entity.activeCommand !== null && !validCommand(entity.activeCommand))) {
+    throw new Error('Некорректные приказы объекта.');
+  }
 }
 
-function validateWorker(entity: Record<string, unknown>): void {
+function validateWorker(entity: Record<string, unknown>, active: boolean): void {
   const worker = entity.worker;
   if (entity.movementType !== 'land' || entity.weapon !== undefined ||
-      !isRecord(worker) || worker.state !== 'idle' || !isRecord(worker.cargo) ||
-      worker.cargo.amount !== 0 || worker.cargo.resourceType !== null ||
-      worker.resourceId !== null || worker.warehouseId !== null ||
-      worker.gatherProgress !== 0) {
+      !isRecord(worker) || !isRecord(worker.cargo) ||
+      !['idle', 'movingToResource', 'gathering', 'movingToWarehouse', 'unloading']
+        .includes(String(worker.state)) || !isAmount(worker.cargo.amount) ||
+      (worker.cargo.resourceType !== null &&
+        (!isText(worker.cargo.resourceType) || !hasKey(RESOURCE_NAMES, worker.cargo.resourceType))) ||
+      (worker.resourceId !== null && !isText(worker.resourceId)) ||
+      (worker.warehouseId !== null && !isText(worker.warehouseId)) ||
+      !isNonNegative(worker.gatherProgress)) {
+    throw new Error('Некорректное состояние рабочего.');
+  }
+  if (!active && (worker.state !== 'idle' || worker.cargo.amount !== 0 ||
+      worker.cargo.resourceType !== null || worker.resourceId !== null ||
+      worker.warehouseId !== null || worker.gatherProgress !== 0)) {
     throw new Error('Некорректное начальное состояние рабочего.');
   }
 }
@@ -168,9 +192,10 @@ function validateAvoidance(value: unknown): void {
   }
 }
 
-function validateUnit(entity: Record<string, unknown>): void {
+function validateUnit(entity: Record<string, unknown>, active: boolean): void {
   if ((entity.transportId !== undefined && !isText(entity.transportId)) ||
-      entity.boardingTargetId !== undefined ||
+      (entity.boardingTargetId !== undefined &&
+        (!active || !isText(entity.boardingTargetId))) ||
       (entity.movementType !== 'land' && entity.movementType !== 'water') ||
       !isNonNegative(entity.strength) || !isNonNegative(entity.attackSpeed) ||
       !isNonNegative(entity.attackRange) || !isNonNegative(entity.radius) ||
@@ -184,7 +209,7 @@ function validateUnit(entity: Record<string, unknown>): void {
   validatePose(entity.pose);
   validateAvoidance(entity.avoidance);
   if (entity.role === 'worker') {
-    validateWorker(entity);
+    validateWorker(entity, active);
   } else if (entity.worker !== undefined || !isText(entity.weapon) ||
       !hasKey(WEAPONS, entity.weapon) ||
       (entity.weapon === 'harpoon') !== (entity.movementType === 'water')) {
@@ -207,9 +232,9 @@ function validateBuilding(entity: Record<string, unknown>): void {
   }
 }
 
-function validateEntityShape(entity: unknown): asserts entity is Entity {
-  validateEntityCommon(entity);
-  if (entity.kind === 'unit') validateUnit(entity);
+function validateEntityShape(entity: unknown, active: boolean): asserts entity is Entity {
+  validateEntityCommon(entity, active);
+  if (entity.kind === 'unit') validateUnit(entity, active);
   else if (entity.kind === 'building') validateBuilding(entity);
   else throw new Error('Неизвестный вид объекта.');
 }
@@ -252,7 +277,7 @@ function validatePassenger(entity: Entity, scenario: SavedScenario): boolean {
   return true;
 }
 
-function validateEntities(scenario: SavedScenario): void {
+function validateEntities(scenario: SavedScenario, active = false): void {
   const placed: Entity[] = [];
   const ids = new Set<string>();
 
@@ -273,7 +298,7 @@ function validateEntities(scenario: SavedScenario): void {
 
     validateEntityPlacement(entity);
 
-    if (!canAddEntity(entity, placed)) {
+    if (!active && !canAddEntity(entity, placed)) {
       throw new Error('Объекты пересекаются.');
     }
 
@@ -281,12 +306,12 @@ function validateEntities(scenario: SavedScenario): void {
   }
 }
 
-function validateResources(scenario: SavedScenario): void {
+function validateResources(scenario: SavedScenario, active = false): void {
   const { resourceSources, nationResourceStocks, factions, entities } = scenario;
   const ids = new Set(entities.map(entity => entity.id));
   const positions = new Set<string>();
   for (const source of resourceSources) {
-    if (ids.has(source.id) || source.amount === 0 ||
+    if (ids.has(source.id) || (!active && source.amount === 0) ||
         getTerrainAt(source.x, source.y) !== 'land') {
       throw new Error('Некорректный источник ресурсов.');
     }
@@ -294,7 +319,9 @@ function validateResources(scenario: SavedScenario): void {
     const occupied = entities.some(entity => entity.kind === 'building'
       ? buildingOccupiesTile(entity, source.x, source.y)
       : entity.x === source.x && entity.y === source.y);
-    if (occupied || positions.has(key)) throw new Error('Источник ресурсов пересекает объект.');
+    if ((!active && occupied) || positions.has(key)) {
+      throw new Error('Источник ресурсов пересекает объект.');
+    }
     ids.add(source.id);
     positions.add(key);
   }
@@ -356,7 +383,7 @@ function validateMapMemory(scenario: SavedScenario): void {
   }
 }
 
-function validateScenarioShape(data: unknown): asserts data is SavedScenario {
+function validateScenarioShape(data: unknown, active: boolean): asserts data is SavedScenario {
   if (!isRecord(data) || data.version !== SCENARIO_VERSION) {
     throw new Error('Неподдерживаемая версия сценария.');
   }
@@ -367,7 +394,7 @@ function validateScenarioShape(data: unknown): asserts data is SavedScenario {
       !isAmount(data.nextFactionId)) {
     throw new Error('Некорректная структура сценария.');
   }
-  for (const entity of data.entities) validateEntityShape(entity);
+  for (const entity of data.entities) validateEntityShape(entity, active);
   for (const faction of data.factions) {
     if (!isRecord(faction) || !isAmount(faction.id) || !isText(faction.name) ||
         !isText(faction.color) || typeof faction.isEnemy !== 'boolean') {
@@ -455,16 +482,16 @@ export function restoreScenario(text: string): SavedScenario {
   return JSON.parse(text) as SavedScenario;
 }
 
-export function parseScenario(text: string): SavedScenario {
+export function parseScenario(text: string, active = false): SavedScenario {
   const scenario: unknown = JSON.parse(text);
-  validateScenarioShape(scenario);
+  validateScenarioShape(scenario, active);
   validateFactions(scenario);
   validateMapMemory(scenario);
   const previousMap = getActiveMap();
   try {
     setActiveMap(scenario.map);
-    validateEntities(scenario);
-    validateResources(scenario);
+    validateEntities(scenario, active);
+    validateResources(scenario, active);
   } finally {
     setActiveMap(previousMap);
   }

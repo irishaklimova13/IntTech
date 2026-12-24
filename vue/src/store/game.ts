@@ -3,6 +3,7 @@ import type { MarketExchange } from '../game/resources/market';
 import type { Module } from 'vuex';
 import { toRaw } from 'vue';
 import type { SavedScenario } from '../game/scenarios/savedScenario';
+import type { SavedGame } from '../game/scenarios/savedGame';
 
 import type { WeaponType } from '../game/combat/weapons';
 import {
@@ -319,6 +320,8 @@ const runtimeFor = (
   return runtime;
 };
 
+export const saveCombatState = (state: GameState) => runtimeFor(state).actions.saveState();
+
 const game: Module<GameState, Record<string, unknown>> = {
   namespaced: true,
 
@@ -563,6 +566,14 @@ const game: Module<GameState, Record<string, unknown>> = {
 
     CONFIGURE_RANDOM(state, random: () => number) {
       runtimeFor(state, random);
+    },
+
+    LOAD_GAME_DATA(state, saved: SavedGame) {
+      state.events = saved.events;
+      state.nextEventId = saved.nextEventId;
+      state.countedStatisticsEvents = saved.countedStatisticsEvents;
+      state.completedMarketExchanges = saved.completedMarketExchanges;
+      runtimeFor(state).actions.loadState(saved.combat);
     },
 
     PROCESS_FRAME(state, payload: FramePayload) {
