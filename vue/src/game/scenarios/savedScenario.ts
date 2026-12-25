@@ -1,8 +1,9 @@
-import type { Entity, ResourceType } from '../entities/entities';
+import { isVictoryRule, type VictoryRule } from './victory';
+import type { Entity } from '../entities/entities';
 import type { MapModel } from '../map/mapModel';
 import type { GameState } from '../../store/game';
 import type { ResourceSource } from '../resources/resources';
-import { RESOURCE_NAMES } from '../resources/resources';
+import { RESOURCE_NAMES, RESOURCE_TYPES } from '../resources/resources';
 import {
   createMapBounds, getMapTileIndex, isPointInsideBounds, isValidSectionCount, SECTION_SIZE,
 } from '../map/mapModel';
@@ -19,6 +20,7 @@ export const SCENARIO_VERSION = 1;
 
 export interface SavedScenario {
   version: number;
+  victoryRule?: VictoryRule;
   map: MapModel;
   entities: Entity[];
   resourceSources: ResourceSource[];
@@ -55,8 +57,6 @@ const isInteger = (value: unknown): value is number =>
 
 const hasKey = (object: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(object, key);
-
-const resourceTypes = Object.keys(RESOURCE_NAMES) as ResourceType[];
 
 function validateMap(map: unknown): asserts map is MapModel {
   if (!isRecord(map) || !isInteger(map.sections) || !isValidSectionCount(map.sections)) {
@@ -163,6 +163,7 @@ function validateWorker(entity: Record<string, unknown>, active: boolean): void 
       (worker.cargo.resourceType !== null &&
         (!isText(worker.cargo.resourceType) || !hasKey(RESOURCE_NAMES, worker.cargo.resourceType))) ||
       (worker.resourceId !== null && !isText(worker.resourceId)) ||
+      (worker.resourceType != null && (!isText(worker.resourceType) || !hasKey(RESOURCE_NAMES, worker.resourceType))) ||
       (worker.warehouseId !== null && !isText(worker.warehouseId)) ||
       !isNonNegative(worker.gatherProgress)) {
     throw new Error('Некорректное состояние рабочего.');
@@ -231,7 +232,7 @@ function validateBuilding(entity: Record<string, unknown>): void {
   }
 }
 
-function validateEntityShape(entity: unknown, active: boolean): asserts entity is Entity {
+export function validateEntityShape(entity: unknown, active: boolean): asserts entity is Entity {
   validateEntityCommon(entity, active);
   if (entity.kind === 'unit') validateUnit(entity, active);
   else if (entity.kind === 'building') validateBuilding(entity);
@@ -386,6 +387,9 @@ function validateScenarioShape(data: unknown, active: boolean): asserts data is 
   if (!isRecord(data) || data.version !== SCENARIO_VERSION) {
     throw new Error('Неподдерживаемая версия сценария.');
   }
+  if (data.victoryRule !== undefined && !isVictoryRule(data.victoryRule)) {
+    throw new Error('Некорректное условие победы.');
+  }
   validateMap(data.map);
   if (!Array.isArray(data.entities) || !Array.isArray(data.factions) ||
       !Array.isArray(data.resourceSources) || !isRecord(data.factionRelations) ||
@@ -413,7 +417,7 @@ function validateScenarioShape(data: unknown, active: boolean): asserts data is 
     }
   }
   for (const stock of Object.values(data.nationResourceStocks)) {
-    if (!isRecord(stock) || resourceTypes.some(type => !isAmount(stock[type])) ||
+    if (!isRecord(stock) || RESOURCE_TYPES.some(type => !isAmount(stock[type])) ||
         Object.keys(stock).some(type => !hasKey(RESOURCE_NAMES, type))) {
       throw new Error('Некорректные запасы нации.');
     }
@@ -425,7 +429,7 @@ function validateScenarioShape(data: unknown, active: boolean): asserts data is 
     for (const stock of Object.values(data.gatheredResources)) {
       if (
         !isRecord(stock) ||
-        resourceTypes.some(type => !isAmount(stock[type])) ||
+        RESOURCE_TYPES.some(type => !isAmount(stock[type])) ||
         Object.keys(stock).some(type => !hasKey(RESOURCE_NAMES, type))
       ) {
         throw new Error('Некорректная статистика ресурсов.');
@@ -447,6 +451,7 @@ function validateScenarioShape(data: unknown, active: boolean): asserts data is 
 export function createSavedScenario(state: GameState): SavedScenario {
   const scenario: SavedScenario = {
     version: SCENARIO_VERSION,
+    victoryRule: state.victoryRule,
     map: state.map,
     entities: state.entities,
     resourceSources: state.resourceSources,

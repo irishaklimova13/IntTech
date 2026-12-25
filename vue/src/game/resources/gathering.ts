@@ -28,6 +28,7 @@ type FindPath = (
 
 const GATHER_DISTANCE = 1.5;
 const WAREHOUSE_DISTANCE = 1.5;
+export const RESOURCE_SEARCH_RADIUS = 12;
 
 export const cancelGathering = (worker: Unit): void => {
   if (!isWorker(worker)) {
@@ -36,6 +37,7 @@ export const cancelGathering = (worker: Unit): void => {
 
   worker.worker.state = 'idle';
   worker.worker.resourceId = null;
+  worker.worker.resourceType = null;
   worker.worker.warehouseId = null;
   worker.worker.gatherProgress = 0;
   worker.path = [];
@@ -56,6 +58,7 @@ export const assignGathering = (worker: Unit, source: ResourceSource): boolean =
   worker.commandsQueue = [];
   worker.activeCommand = null;
   worker.worker.resourceId = source.id;
+  worker.worker.resourceType = source.type;
   worker.worker.state = worker.worker.cargo.amount > 0
     ? 'movingToWarehouse'
     : 'movingToResource';
@@ -98,6 +101,36 @@ const moveToResource = (
 
   worker.path = bestPath;
   return true;
+};
+
+// A depleted source is removed at the end of the frame. Remember its type
+// on the worker so the next delivery or search does not need that object.
+const findNextSource = (
+  worker: Unit & { worker: NonNullable<Unit['worker']> },
+  sources: ResourceSource[],
+  entities: Entity[],
+  findPath: FindPath,
+): ResourceSource | undefined => {
+  const type = worker.worker.resourceType ?? worker.worker.cargo.resourceType;
+  const distance = (source: ResourceSource) => Math.hypot(worker.x - source.x, worker.y - source.y);
+  const candidates = sources.filter(source =>
+    source.type === type && !isResourceDepleted(source) &&
+    distance(source) <= RESOURCE_SEARCH_RADIUS,
+  ).sort((a, b) => distance(a) - distance(b));
+
+  return candidates.find(source =>
+    distance(source) <= GATHER_DISTANCE || moveToResource(worker, source, entities, findPath));
+};
+
+export const deliverGatheredResources = (worker: Unit): void => {
+  if (!isWorker(worker) || worker.health <= 0 || worker.transportId ||
+      worker.worker.cargo.amount === 0) return;
+  worker.worker.state = 'movingToWarehouse';
+  worker.worker.warehouseId = null;
+  worker.worker.gatherProgress = 0;
+  worker.path = [];
+  worker.commandsQueue = [];
+  worker.activeCommand = null;
 };
 
 const moveToWarehouse = (
@@ -184,9 +217,25 @@ export const updateGathering = (
       continue;
     }
 
-    const source = sources.find(
-      (item) => item.id === data.resourceId && !isResourceDepleted(item),
-    );
+    let source = sources.find(item => item.id === data.resourceId && !isResourceDepleted(item));
+    if (source) data.resourceType = source.type;
+
+    if (!source && (data.state === 'movingToResource' || data.state === 'gathering')) {
+      worker.path = [];
+      data.gatherProgress = 0;
+      if (data.cargo.amount > 0) {
+        data.state = 'movingToWarehouse';
+      } else {
+        source = findNextSource(worker, sources, entities, findPath);
+        if (!source) {
+          cancelGathering(worker);
+          continue;
+        }
+        data.resourceId = source.id;
+        data.resourceType = source.type;
+        data.state = 'movingToResource';
+      }
+    }
 
     switch (data.state) {
       case 'movingToResource': {
@@ -255,6 +304,11 @@ export const updateGathering = (
           data.cargo.amount >= WORKER_CARGO_CAPACITY ||
           isResourceDepleted(source)
         ) {
+          if (isResourceDepleted(source)) {
+            const next = findNextSource(worker, sources, entities, findPath);
+            data.resourceId = next?.id ?? null;
+            data.resourceType = next?.type ?? null;
+          }
           data.state = 'movingToWarehouse';
           data.gatherProgress = 0;
           worker.path = [];
@@ -266,7 +320,7 @@ export const updateGathering = (
       case 'movingToWarehouse':
       case 'unloading': {
         if (data.state === 'movingToWarehouse' && data.cargo.amount <= 0) {
-          data.state = source ? 'movingToResource' : 'idle';
+          data.state = 'movingToResource';
           break;
         }
 
@@ -322,13 +376,14 @@ export const updateGathering = (
             data.cargo.amount,
           );
 
+          if (data.resourceType === undefined) data.resourceType = data.cargo.resourceType;
           data.cargo.amount = 0;
           data.cargo.resourceType = null;
         }
 
         data.warehouseId = null;
         data.gatherProgress = 0;
-        data.state = source ? 'movingToResource' : 'idle';
+        data.state = data.resourceId ? 'movingToResource' : 'idle';
 
         break;
       }

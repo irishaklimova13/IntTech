@@ -18,7 +18,7 @@ const RIVER_BASE_WIDTH = 1.65;
 const RIVER_WIDTH_VARIATION = 0.2;
 const RIVER_WIDTH_FREQUENCY = 0.45;
 
-export interface MapTile extends MapCell {}
+export type MapTile = MapCell;
 
 export const riverCenter = (x: number): number =>
   RIVER_AMPLITUDE * Math.sin(x * RIVER_FREQUENCY);

@@ -11,7 +11,6 @@ export const MARKET_RATES: Record<ResourceType, Record<ResourceType, number>> = 
 export const MARKET_COMMISSION = 0.1;
 
 export interface MarketExchange {
-  id: string;
   marketId: string;
   from: ResourceType;
   to: ResourceType;
@@ -30,18 +29,10 @@ export const validateMarketExchange = (
   stocks: NationResourceStocks,
   playerId: FactionId,
   canCommand: boolean,
-  completed: string[],
 ): string => {
   if (!canCommand) {
     return 'Обмен недоступен в текущем состоянии игры.';
   }
-  if (
-    !exchange.id ||
-    completed.includes(exchange.id)
-  ) {
-    return 'Операция уже выполнена.';
-  }
-
   const market = entities.find(entity => entity.id === exchange.marketId);
   if (
     !market ||
@@ -94,7 +85,6 @@ export const exchangeResources = (
   stocks: NationResourceStocks,
   playerId: FactionId,
   canCommand: boolean,
-  completed: string[],
 ): string => {
   const error = validateMarketExchange(
     exchange,
@@ -102,7 +92,6 @@ export const exchangeResources = (
     stocks,
     playerId,
     canCommand,
-    completed,
   );
   if (error) {
     return error;
@@ -114,6 +103,5 @@ export const exchangeResources = (
   }
   stock[exchange.from] -= exchange.amount;
   stock[exchange.to] += marketExchangeResult(exchange.amount, exchange.from, exchange.to);
-  completed.push(exchange.id);
   return '';
 };

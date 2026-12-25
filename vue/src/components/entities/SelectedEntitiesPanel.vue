@@ -6,24 +6,24 @@
     @mouseup.stop
     @wheel.stop
   >
-    <div v-if="!entities.length" class="empty-selection">
+    <div v-if="!entities.length" class="selection-card__empty-selection">
       <strong>Ничего не выбрано</strong>
       <span>ЛКМ — выбрать юнита или здание</span>
     </div>
 
-    <div v-else-if="singleEntity" class="single-card">
-      <div class="card-header">
-        <div class="entity-heading">
+    <div v-else-if="singleEntity" class="selection-card__single-card">
+      <div class="selection-card__card-header">
+        <div class="selection-card__entity-heading">
           <span
-            class="owner-dot"
+            class="ui-owner-dot"
             :style="{ background: singleEntity.color }"
           ></span>
           <strong>{{ entityName(singleEntity) }}</strong>
         </div>
 
         <button
-          v-if="singleEntity.kind === 'unit'"
-          class="btn-destruct"
+          v-if="singleEntity.factionId === playerFactionId"
+          class="selection-card__btn-destruct"
           type="button"
           :disabled="ordersBlocked"
           title="Самоуничтожение"
@@ -33,16 +33,16 @@
         </button>
       </div>
 
-      <div class="hp-track" :title="`${singleEntity.health} / ${singleEntity.maxHealth} HP`">
+      <div class="selection-card__hp-track" :title="`${singleEntity.health} / ${singleEntity.maxHealth} HP`">
         <div
-          class="hp-fill"
+          class="selection-card__hp-fill"
           :style="hpBarStyle(singleEntity)"
         ></div>
       </div>
 
-      <div class="stat-line">
+      <div class="selection-card__stat-line">
         <span>HP: {{ Math.ceil(singleEntity.health) }}/{{ singleEntity.maxHealth }}</span>
-        <span v-if="singleEntity.kind === 'unit'" class="unit-status">
+        <span v-if="singleEntity.kind === 'unit'" class="selection-card__unit-status">
           {{ unitStatus(singleEntity) }}
         </span>
         <span v-else>
@@ -52,7 +52,7 @@
 
       <div
         v-if="isWorker(singleEntity)"
-        class="stat-detail"
+        class="selection-card__stat-detail"
       >
         Груз:
         {{
@@ -65,32 +65,32 @@
 
       <div
         v-else-if="singleEntity.kind === 'unit'"
-        class="stat-detail"
+        class="selection-card__stat-detail"
       >
         {{ combatTypeLabel(singleEntity) }} ·
         Сила: {{ singleEntity.strength }} · Дальн.: {{ singleEntity.attackRange }} ·
         Атака/с: {{ singleEntity.attackSpeed }} · Скор.: {{ singleEntity.movementSpeed }}
       </div>
 
-      <div v-else class="stat-detail">
+      <div v-else class="selection-card__stat-detail">
         Юниты здания: {{ producerCount }}/{{ producerLimit }}
       </div>
     </div>
 
-    <div v-else class="multi-card">
-      <div class="multi-header">Выбрано: {{ entities.length }}</div>
-      <div class="multi-list">
+    <div v-else class="selection-card__multi-card">
+      <div class="selection-card__multi-header">Выбрано: {{ entities.length }}</div>
+      <div class="selection-card__multi-list">
         <div
           v-for="entity in entities"
           :key="entity.id"
-          class="multi-item"
+          class="selection-card__multi-item"
         >
-          <div class="multi-row">
-            <span class="owner-dot" :style="{ background: entity.color }"></span>
-            <span class="multi-name">{{ entityName(entity) }}</span>
+          <div class="selection-card__multi-row">
+            <span class="ui-owner-dot" :style="{ background: entity.color }"></span>
+            <span class="selection-card__multi-name">{{ entityName(entity) }}</span>
             <button
-              v-if="entity.kind === 'unit'"
-              class="btn-destruct mini"
+              v-if="entity.factionId === playerFactionId"
+              class="selection-card__btn-destruct selection-card__btn-destruct--mini"
               type="button"
               :disabled="ordersBlocked"
               title="Самоуничтожение"
@@ -99,8 +99,8 @@
               ✕
             </button>
           </div>
-          <div class="hp-track thin">
-            <div class="hp-fill" :style="hpBarStyle(entity)"></div>
+          <div class="selection-card__hp-track selection-card__hp-track--thin">
+            <div class="selection-card__hp-fill" :style="hpBarStyle(entity)"></div>
           </div>
         </div>
       </div>
@@ -126,6 +126,7 @@ import { RESOURCE_NAMES } from '../../game/resources/resources';
 
 const props = defineProps<{
   entities: Entity[];
+  playerFactionId: number;
   unitStatus: (unit: Unit) => string;
   ordersBlocked?: boolean;
   producerCount?: number;
@@ -159,162 +160,163 @@ const hpBarStyle = (entity: Entity): CSSProperties => {
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .selection-card {
-  width: 268px;
-  min-width: 230px;
-  height: 100%;
-  padding: 10px 12px;
-  border: 1px solid #334155;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: 100px;
+  padding: 6px 8px;
+
+  @media (min-width: 768px) {
+    width: 268px;
+    min-width: 230px;
+    height: 100%;
+    max-height: none;
+    padding: 10px 12px;
+  }
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 8px;
-  background: #1e2d40;
-  color: #f8fafc;
+  background: var(--ui-panel);
+  color: var(--ui-text);
   font-size: 12px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   overflow: hidden;
-}
 
-.empty-selection {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: #94a3b8;
-}
+  &__empty-selection {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--ui-text-muted);
+  }
 
-.empty-selection strong {
-  color: #cbd5e1;
-}
+  &__empty-selection strong {
+    color: var(--ui-text-secondary);
+  }
 
-.single-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+  &__single-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
+  &__card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
 
-.entity-heading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-}
+  &__entity-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+  }
 
-.owner-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
+  &__hp-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 4px;
+    background: var(--ui-deep);
+    overflow: hidden;
+  }
 
-.hp-track {
-  width: 100%;
-  height: 7px;
-  border-radius: 4px;
-  background: #0f172a;
-  overflow: hidden;
-}
+  &__hp-track.selection-card__hp-track--thin {
+    height: 4px;
+  }
 
-.hp-track.thin {
-  height: 4px;
-}
+  &__hp-fill {
+    height: 100%;
+    transition: width 0.12s ease;
+  }
 
-.hp-fill {
-  height: 100%;
-  transition: width 0.12s ease;
-}
+  &__stat-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--ui-text-secondary);
+    font-size: 11px;
+  }
 
-.stat-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: #cbd5e1;
-  font-size: 11px;
-}
+  &__unit-status {
+    color: var(--ui-success-text);
+    white-space: nowrap;
+  }
 
-.unit-status {
-  color: #86efac;
-  white-space: nowrap;
-}
+  &__stat-detail {
+    color: var(--ui-text-muted);
+    font-size: 11px;
+    line-height: 1.35;
+  }
 
-.stat-detail {
-  color: #94a3b8;
-  font-size: 11px;
-  line-height: 1.35;
-}
+  &__btn-destruct {
+    padding: 2px 6px;
+    border: 1px solid var(--ui-danger-border);
+    border-radius: 4px;
+    background: #7f1d1d;
+    color: #fee2e2;
+    font-size: 11px;
+    line-height: 1.2;
+    cursor: pointer;
+  }
 
-.btn-destruct {
-  padding: 2px 6px;
-  border: 1px solid #f87171;
-  border-radius: 4px;
-  background: #7f1d1d;
-  color: #fee2e2;
-  font-size: 11px;
-  line-height: 1.2;
-  cursor: pointer;
-}
+  &__btn-destruct:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
 
-.btn-destruct:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
+  &__btn-destruct.selection-card__btn-destruct--mini {
+    padding: 0 4px;
+    font-size: 10px;
+  }
 
-.btn-destruct.mini {
-  padding: 0 4px;
-  font-size: 10px;
-}
+  &__multi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    height: 100%;
+  }
 
-.multi-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  height: 100%;
-}
+  &__multi-header {
+    color: var(--ui-text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+  }
 
-.multi-header {
-  color: #cbd5e1;
-  font-size: 11px;
-  font-weight: 600;
-}
+  &__multi-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
 
-.multi-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
+  &__multi-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    background: #162231;
+  }
 
-.multi-item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 4px 6px;
-  border-radius: 5px;
-  background: #162231;
-}
+  &__multi-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
 
-.multi-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.multi-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
+  &__multi-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+  }
 }
 </style>

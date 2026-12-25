@@ -1,12 +1,16 @@
 <template>
   <div class="rts-container">
-    <div class="editor-switch">
+    <div class="rts-container__editor-switch">
       <button v-if="!game.isEditing.value" @click="openEditor">Редактор карт</button>
-      <MapEditor v-else :game="game" @close="confirmStandardMap" />
+      <MapEditor
+        v-else
+        :game="game"
+        @close="confirmStandardMap"
+      />
     </div>
     <GameControls v-if="!game.isEditing.value" :game="game" />
 
-    <div class="play-area">
+    <div class="rts-container__play-area">
       <ScenarioPanel v-if="!game.isEditing.value" :game="game" />
       <GameField
         :game="game"
@@ -81,7 +85,7 @@ const confirmStandardMap = () => {
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .rts-container {
   display: flex;
   flex-direction: column;
@@ -89,21 +93,21 @@ const confirmStandardMap = () => {
   height: 100vh;
   overflow: hidden;
   background: #162b27;
-  color: #f8fafc;
+  color: var(--ui-text);
   font-family: ui-monospace, Menlo, Consolas, monospace;
   user-select: none;
-}
 
-.editor-switch {
-  padding: 8px;
-  background: #24352b;
-}
+  &__editor-switch {
+    padding: 8px;
+    background: #24352b;
+  }
 
-.play-area {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
+  &__play-area {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
 }
 </style>
