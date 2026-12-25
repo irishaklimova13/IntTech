@@ -7,61 +7,61 @@
     @wheel.stop
   >
     <button
-      class="factions-toggle"
-      :class="{ open: isOpen }"
+      class="ui-button factions-overlay__factions-toggle"
+      :class="{ 'factions-overlay__factions-toggle--open': isOpen }"
       type="button"
-      @click="isOpen = !isOpen"
+      @click="toggleFactions"
     >
-      <span class="toggle-icon">≡</span>
+      <span class="factions-overlay__toggle-icon">≡</span>
       <span>Фракции ({{ game.factionParticipantCount.value }})</span>
     </button>
 
-    <section v-if="isOpen" class="factions-drawer">
-      <div class="factions-list">
+    <section v-if="isOpen" class="ui-panel factions-overlay__factions-drawer">
+      <div class="factions-overlay__factions-list">
         <div
           v-for="faction in game.factions.value"
           :key="faction.id"
-          class="faction-card"
+          class="factions-overlay__faction-card"
         >
-          <div class="faction-header">
-            <div class="faction-title">
+          <div class="factions-overlay__faction-header">
+            <div class="factions-overlay__faction-title">
               <span
-                class="faction-dot"
+                class="ui-owner-dot"
                 :style="{ background: faction.color }"
               ></span>
 
               <strong>{{ faction.name }}</strong>
 
               <span
-                class="faction-role"
+                class="factions-overlay__faction-role"
                 :class="factionRole(faction.id).className"
               >
                 {{ factionRole(faction.id).label }}
               </span>
             </div>
 
-            <span class="faction-units">
+            <span class="factions-overlay__faction-units">
               Юнитов: {{ game.factionUnitCounts.value[faction.id] ?? 0 }}
             </span>
           </div>
 
-          <div class="faction-resources">
+          <div class="factions-overlay__faction-resources">
             <span
-              v-for="resource in resourceTypes"
+              v-for="resource in RESOURCE_TYPES"
               :key="resource"
               :title="RESOURCE_NAMES[resource]"
             >
-              {{ resourceIcons[resource] }}
+              {{ RESOURCE_ICONS[resource] }}
               {{ game.nationResourceStocks.value[faction.id]?.[resource] ?? 0 }}
             </span>
           </div>
 
           <div
             v-if="game.gameStatus.value === 'ready'"
-            class="faction-actions"
+            class="factions-overlay__faction-actions"
           >
             <button
-              class="faction-btn"
+              class="ui-button factions-overlay__faction-btn"
               type="button"
               :disabled="!game.canSpawnFactionUnits.value"
               :title="spawnFactionTitle"
@@ -72,7 +72,7 @@
 
             <button
               v-if="faction.id !== game.playerFactionId.value"
-              class="faction-btn"
+              class="ui-button factions-overlay__faction-btn"
               type="button"
               :disabled="!game.canConfigureRelations.value"
               title="Настроить исходные отношения"
@@ -83,7 +83,7 @@
 
             <button
               v-if="faction.id !== game.playerFactionId.value"
-              class="faction-remove"
+              class="ui-button factions-overlay__faction-remove"
               type="button"
               aria-label="Удалить фракцию"
               title="Удалить фракцию"
@@ -95,12 +95,12 @@
 
           <div
             v-else-if="faction.id !== game.playerFactionId.value"
-            class="faction-actions"
+            class="factions-overlay__faction-actions"
           >
             <button
               v-if="isRival(faction.id) || isAllied(faction.id)"
-              class="faction-btn diplomacy-btn"
-              :class="isRival(faction.id) ? 'alliance-btn' : 'rivalry-btn'"
+              class="ui-button factions-overlay__faction-btn factions-overlay__diplomacy-btn"
+              :class="isRival(faction.id) ? 'factions-overlay__diplomacy-btn--alliance' : 'factions-overlay__diplomacy-btn--rivalry'"
               type="button"
               :disabled="!game.canUseDiplomacy.value"
               @click="requestDiplomacy(faction.id)"
@@ -113,7 +113,7 @@
 
       <div
         v-if="game.diplomacyMessage.value"
-        class="diplomacy-message"
+        class="factions-overlay__diplomacy-message"
         role="status"
       >
         <strong>Дипломатия</strong>
@@ -122,7 +122,7 @@
 
       <button
         v-if="game.gameStatus.value === 'ready'"
-        class="add-faction"
+        class="ui-button factions-overlay__add-faction"
         type="button"
         @click="game.addFaction"
       >
@@ -133,9 +133,9 @@
 
   <div
     v-if="statusBanner"
-    class="game-message"
+    class="factions-overlay__game-message"
     role="status"
-    :class="`message-${game.gameStatus.value}`"
+    :class="`factions-overlay__game-message--${game.gameStatus.value}`"
   >
     {{ statusBanner }}
   </div>
@@ -144,23 +144,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
-import type { ResourceType } from '../../game/entities/entities';
 import type { FactionId } from '../../game/nations/types';
-import { RESOURCE_NAMES } from '../../game/resources/resources';
+import { RESOURCE_NAMES, RESOURCE_ICONS, RESOURCE_TYPES } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
 const props = defineProps<{ game: RtsGame }>();
 
 const isOpen = ref(false);
-
-const resourceTypes = Object.keys(RESOURCE_NAMES) as ResourceType[];
-
-const resourceIcons: Record<ResourceType, string> = {
-  wood: '🌲',
-  stone: '🪨',
-  ore: '⛏',
-  gold: '🟡',
+const toggleFactions = () => {
+  isOpen.value = !isOpen.value;
 };
 
 const spawnFactionTitle = computed(() =>
@@ -189,9 +182,9 @@ const isAllied = (factionId: FactionId): boolean =>
   relationToPlayer(factionId) === 'allied';
 
 const factionRoles = {
-  player: { label: 'Вы', className: 'role-player' },
-  rival: { label: 'Враг', className: 'role-enemy' },
-  allied: { label: 'Союзник', className: 'role-ally' },
+  player: { label: 'Вы', className: 'factions-overlay__faction-role--player' },
+  rival: { label: 'Враг', className: 'factions-overlay__faction-role--enemy' },
+  allied: { label: 'Союзник', className: 'factions-overlay__faction-role--ally' },
   unknown: { label: 'Неизвестно', className: '' },
 };
 
@@ -213,30 +206,7 @@ const toggleFactionRole = (factionId: FactionId) => {
 };
 </script>
 
-<style scoped>
-.factions-overlay,
-.factions-drawer,
-.factions-list,
-.faction-card,
-.diplomacy-message {
-  display: flex;
-  flex-direction: column;
-}
-
-.faction-header,
-.faction-title,
-.faction-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.faction-units,
-.faction-resources {
-  color: #cbd5e1;
-  font-size: 11px;
-}
-
+<style lang="scss" scoped>
 .factions-overlay {
   position: absolute;
   top: 12px;
@@ -246,227 +216,223 @@ const toggleFactionRole = (factionId: FactionId) => {
   align-items: flex-start;
   gap: 8px;
   pointer-events: none;
-}
 
-.factions-toggle {
-  flex-shrink: 0;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid #475569;
-  border-radius: 7px;
-  background: rgba(23, 35, 52, 0.92);
-  color: #f8fafc;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-}
+  &,
+  &__factions-drawer,
+  &__factions-list,
+  &__faction-card,
+  &__diplomacy-message {
+    display: flex;
+    flex-direction: column;
+  }
 
-.factions-toggle:hover,
-.factions-toggle.open {
-  border-color: #93c5fd;
-  background: rgba(30, 46, 68, 0.96);
-}
+  &__faction-header,
+  &__faction-title,
+  &__faction-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
 
-.toggle-icon {
-  font-size: 15px;
-  line-height: 1;
-}
+  &__faction-units,
+  &__faction-resources {
+    color: var(--ui-text-secondary);
+    font-size: 11px;
+  }
 
-.factions-drawer {
-  width: 310px;
-  min-height: 0;
-  flex: 0 1 auto;
-  box-sizing: border-box;
-  overflow: hidden;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid #475569;
-  border-radius: 8px;
-  background: rgba(23, 35, 52, 0.96);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
-  font-size: 12px;
-  pointer-events: auto;
-}
+  &__factions-toggle {
+    flex-shrink: 0;
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 7px;
+    background: rgb(23 35 52 / 92%);
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 35%);
+  }
 
-.factions-list {
-  gap: 8px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
+  &__factions-toggle:hover,
+  &__factions-toggle.factions-overlay__factions-toggle--open {
+    border-color: var(--ui-accent);
+    background: rgb(30 46 68 / 96%);
+  }
 
-.faction-card {
-  flex-shrink: 0;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid #334155;
-  border-radius: 6px;
-  background: #1e2d40;
-}
+  &__toggle-icon {
+    font-size: 15px;
+    line-height: 1;
+  }
 
-.faction-header {
-  justify-content: space-between;
-}
+  &__factions-drawer {
+    width: min(310px, calc(100vw - 24px));
+    min-height: 0;
+    flex: 0 1 auto;
+    box-sizing: border-box;
+    overflow: hidden;
+    gap: 8px;
+    padding: 10px;
+    background: rgb(23 35 52 / 96%);
+    box-shadow: 0 12px 28px rgb(0 0 0 / 48%);
+    font-size: 12px;
+    pointer-events: auto;
+  }
 
-.faction-title {
-  min-width: 0;
-  flex-wrap: wrap;
-}
+  &__factions-list {
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 
-.faction-dot {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
+  &__faction-card {
+    flex-shrink: 0;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--ui-border-subtle);
+    border-radius: 6px;
+    background: var(--ui-panel);
+  }
 
-.faction-role {
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-}
+  &__faction-header {
+    justify-content: space-between;
+  }
 
-.role-player {
-  background: rgba(59, 130, 246, 0.25);
-  color: #93c5fd;
-}
+  &__faction-title {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
 
-.role-ally {
-  background: rgba(34, 197, 94, 0.22);
-  color: #86efac;
-}
+  &__faction-role {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+  }
 
-.role-enemy {
-  background: rgba(239, 68, 68, 0.22);
-  color: #fca5a5;
-}
+  &__faction-role--player {
+    background: rgb(59 130 246 / 25%);
+    color: var(--ui-accent);
+  }
 
-.faction-units {
-  flex-shrink: 0;
-}
+  &__faction-role--ally {
+    background: rgb(34 197 94 / 22%);
+    color: var(--ui-success-text);
+  }
 
-.faction-resources {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+  &__faction-role--enemy {
+    background: rgb(239 68 68 / 22%);
+    color: var(--ui-danger-text);
+  }
 
-.faction-btn,
-.faction-remove,
-.add-faction {
-  padding: 4px 8px;
-  border: 1px solid #475569;
-  border-radius: 5px;
-  background: #334155;
-  color: #f8fafc;
-  font: inherit;
-  cursor: pointer;
-}
+  &__faction-units {
+    flex-shrink: 0;
+  }
 
-.faction-btn:hover:not(:disabled) {
-  border-color: #94a3b8;
-  background: #3f5069;
-}
+  &__faction-resources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
 
-.faction-btn:disabled,
-.faction-remove:disabled,
-.add-faction:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
+  &__faction-btn,
+  &__faction-remove,
+  &__add-faction {
+    padding: 4px 8px;
+  }
 
-.faction-remove {
-  margin-left: auto;
-  color: #fca5a5;
-  font-weight: 700;
-}
+  &__faction-remove {
+    margin-left: auto;
+    color: var(--ui-danger-text);
+    font-weight: 700;
+  }
 
-.diplomacy-btn {
-  width: 100%;
-  padding: 6px 8px;
-}
+  &__add-faction {
+    flex-shrink: 0;
+    width: 100%;
+    border-color: #2563eb;
+    background: #1d4ed8;
+    font-weight: 600;
+  }
 
-.alliance-btn {
-  border-color: #166534;
-  background: rgba(22, 101, 52, 0.25);
-  color: #86efac;
-}
+  &__faction-btn:hover:not(:disabled) {
+    border-color: var(--ui-text-muted);
+    background: #3f5069;
+  }
 
-.alliance-btn:hover:not(:disabled) {
-  border-color: #4ade80;
-  background: rgba(22, 101, 52, 0.45);
-}
+  &__diplomacy-btn {
+    width: 100%;
+    padding: 6px 8px;
+  }
 
-.rivalry-btn {
-  border-color: #991b1b;
-  background: rgba(153, 27, 27, 0.25);
-  color: #fca5a5;
-}
+  &__diplomacy-btn--alliance {
+    border-color: var(--ui-success-bg);
+    background: rgb(22 101 52 / 25%);
+    color: var(--ui-success-text);
+  }
 
-.rivalry-btn:hover:not(:disabled) {
-  border-color: #f87171;
-  background: rgba(153, 27, 27, 0.45);
-}
+  &__diplomacy-btn--alliance:hover:not(:disabled) {
+    border-color: var(--ui-success);
+    background: rgb(22 101 52 / 45%);
+  }
 
-.diplomacy-message {
-  flex-shrink: 0;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid #475569;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.8);
-  color: #cbd5e1;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
+  &__diplomacy-btn--rivalry {
+    border-color: #991b1b;
+    background: rgb(153 27 27 / 25%);
+    color: var(--ui-danger-text);
+  }
 
-.diplomacy-message strong {
-  color: #93c5fd;
-}
+  &__diplomacy-btn--rivalry:hover:not(:disabled) {
+    border-color: var(--ui-danger-border);
+    background: rgb(153 27 27 / 45%);
+  }
 
-.add-faction {
-  flex-shrink: 0;
-  width: 100%;
-  border-color: #2563eb;
-  background: #1d4ed8;
-  font-weight: 600;
-}
+  &__diplomacy-message {
+    flex-shrink: 0;
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: 6px;
+    background: rgb(15 23 42 / 80%);
+    color: var(--ui-text-secondary);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
 
-.add-faction:hover:not(:disabled) {
-  background: #1e40af;
-}
+  &__diplomacy-message strong {
+    color: var(--ui-accent);
+  }
 
-.game-message {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  z-index: 24;
-  padding: 7px 14px;
-  border: 1px solid #64748b;
-  border-radius: 7px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
-  font-size: 13px;
-  white-space: nowrap;
-  pointer-events: none;
-  transform: translateX(-50%);
-}
+  &__add-faction:hover:not(:disabled) {
+    background: #1e40af;
+  }
 
-.message-won {
-  border-color: #22c55e;
-}
+  &__game-message {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    z-index: 24;
+    padding: 7px 14px;
+    border: 1px solid #64748b;
+    border-radius: 7px;
+    background: rgb(15 23 42 / 92%);
+    color: var(--ui-text);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateX(-50%);
+  }
 
-.message-lost {
-  border-color: #ef4444;
-}
+  &__game-message--won {
+    border-color: var(--ui-positive);
+  }
 
-.message-paused {
-  border-color: #eab308;
+  &__game-message--lost {
+    border-color: var(--ui-negative);
+  }
+
+  &__game-message--paused {
+    border-color: var(--ui-warning);
+  }
 }
 </style>

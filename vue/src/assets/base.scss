@@ -1,0 +1,39 @@
+:root {
+  --ui-text: #f8fafc;
+  --ui-text-secondary: #cbd5e1;
+  --ui-text-muted: #94a3b8;
+  --ui-border: #475569;
+  --ui-border-subtle: #334155;
+  --ui-accent: #93c5fd;
+  --ui-hud: #172334;
+  --ui-surface: #1e293b;
+  --ui-panel: #1e2d40;
+  --ui-control: #2b3d54;
+  --ui-control-hover: #364b67;
+  --ui-success: #4ade80;
+  --ui-success-bg: #166534;
+  --ui-deep: #0f172a;
+  --ui-text-soft: #e2e8f0;
+  --ui-success-text: #86efac;
+  --ui-positive: #22c55e;
+  --ui-negative: #ef4444;
+  --ui-warning: #eab308;
+  --ui-danger-text: #fca5a5;
+  --ui-danger-border: #f87171;
+  --ui-action-border: #14b8a6;
+  --ui-action: #0f766e;
+  --ui-action-hover: #115e59;
+  --ui-secondary-hover: #3e4f66;
+  --ui-selection: #3b82f6;
+  --map-selection-ring: #b6e3a4;
+  --map-background: #203d35;
+  --map-unknown: #16191d;
+  --map-explored-brightness: 0.45;
+}
+
+body, html, #app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+}

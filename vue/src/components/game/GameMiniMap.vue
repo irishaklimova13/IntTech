@@ -6,7 +6,7 @@
     aria-label="Мини-карта"
     @click="centerCamera"
   >
-    <rect v-bind="mapFrame" class="map-background" />
+    <rect v-bind="mapFrame" class="mini-map__map-background" />
     <rect
       v-for="tile in mapTiles"
       :key="`${tile.x}:${tile.y}`"
@@ -32,13 +32,13 @@
       :cy="entity.y"
       :r="entity.kind === 'building' ? 0.65 : 0.35"
       :fill="entity.color"
-      class="entity-dot"
+      class="mini-map__entity-dot"
     />
     <circle
       :cx="cameraWorld.x"
       :cy="cameraWorld.y"
       r="1.2"
-      class="camera-marker"
+      class="mini-map__camera-marker"
     />
   </svg>
 </template>
@@ -83,10 +83,14 @@ const mapViewBox = computed(() => {
   return `${x} ${y} ${width} ${height}`;
 });
 
-const tileClass = (tile: MapTile): string => {
+const tileClass = (tile: MapTile): string[] => {
   const visibility = props.tileVisibility?.(tile.x, tile.y) ?? TileVisibility.Visible;
-  if (visibility === TileVisibility.Unknown) return 'tile-unknown';
-  return `tile-${tile.terrain}${visibility === TileVisibility.Explored ? ' explored' : ''}`;
+  const terrain = visibility === TileVisibility.Unknown ? 'unknown' : tile.terrain;
+  return [
+    'mini-map__tile',
+    `mini-map__tile--${terrain}`,
+    visibility === TileVisibility.Explored ? 'mini-map__tile--explored' : '',
+  ];
 };
 
 const visibleEntities = computed(() => props.entities.filter((entity) =>
@@ -108,41 +112,51 @@ const centerCamera = (event: MouseEvent) => {
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .mini-map {
-  width: 112px;
-  height: 112px;
+  width: 72px;
+  height: 72px;
   flex-shrink: 0;
-  border: 2px solid #475569;
+  border: 2px solid var(--ui-border);
   border-radius: 7px;
   background: #172b27;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
   cursor: pointer;
-}
 
-.map-background {
-  fill: #203d35;
-}
+  @media (min-width: 768px) {
+    width: 112px;
+    height: 112px;
+  }
 
-.tile-unknown { fill: #16191d; }
-.explored { filter: brightness(0.45); }
+  &__map-background {
+    fill: var(--map-background);
+  }
 
-.tile-land {
-  fill: #54744c;
-}
+  &__tile--unknown {
+    fill: var(--map-unknown);
+  }
 
-.tile-water {
-  fill: #397e7e;
-}
+  &__tile--explored {
+    filter: brightness(var(--map-explored-brightness));
+  }
 
-.entity-dot {
-  stroke: #0f172a;
-  stroke-width: 0.12;
-}
+  &__tile--land {
+    fill: #54744c;
+  }
 
-.camera-marker {
-  fill: none;
-  stroke: #f8fafc;
-  stroke-width: 0.2;
+  &__tile--water {
+    fill: #397e7e;
+  }
+
+  &__entity-dot {
+    stroke: var(--ui-deep);
+    stroke-width: 0.12;
+  }
+
+  &__camera-marker {
+    fill: none;
+    stroke: var(--ui-text);
+    stroke-width: 0.2;
+  }
 }
 </style>

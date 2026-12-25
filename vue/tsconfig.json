@@ -1,4 +1,4 @@
-﻿{
+{
   "compilerOptions": {
     "target": "esnext",
     "module": "esnext",
@@ -10,13 +10,14 @@
       "scripthost"
     ],
     "types": [
-      "node"
+      "node",
+      "vite/client"
     ],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "allowJs": true,
-    "checkJs": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
@@ -34,7 +35,6 @@
   },
   "include": [
     "src/**/*.ts",
-    "src/**/*.js",
     "src/**/*.vue",
     "vite.config.ts"
   ],

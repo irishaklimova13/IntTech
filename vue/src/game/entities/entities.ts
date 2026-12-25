@@ -29,6 +29,7 @@ export interface WorkerData {
   state: WorkerState;
   cargo: WorkerCargo;
   resourceId: string | null;
+  resourceType?: ResourceType | null;
   warehouseId: string | null;
   gatherProgress: number;
 }
@@ -316,6 +317,7 @@ export const createWorker = (
       amount: 0,
     },
     resourceId: null,
+    resourceType: null,
     warehouseId: null,
     gatherProgress: 0,
   };

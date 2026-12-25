@@ -1,40 +1,40 @@
 <template>
   <header class="top-hud">
-    <div class="hud-left">
-      <div class="player-badge">
+    <div class="top-hud__hud-left">
+      <div class="top-hud__player-badge">
         <span
-          class="player-dot"
+          class="top-hud__player-dot"
           :style="{ background: playerFaction?.color ?? '#3b82f6' }"
         ></span>
         <strong>{{ playerFaction?.name ?? 'Игрок' }}</strong>
       </div>
 
-      <div class="resource-strip" aria-label="Ресурсы игрока">
+      <div class="top-hud__resource-strip" aria-label="Ресурсы игрока">
         <span
-          v-for="resource in resourceTypes"
+          v-for="resource in RESOURCE_TYPES"
           :key="resource"
-          class="resource-pill"
+          class="top-hud__resource-pill"
           :title="RESOURCE_NAMES[resource]"
         >
-          <span class="resource-icon">{{ resourceIcons[resource] }}</span>
+          <span class="top-hud__resource-icon">{{ RESOURCE_ICONS[resource] }}</span>
           <strong>{{ playerResources[resource] ?? 0 }}</strong>
         </span>
       </div>
     </div>
 
-    <div class="hud-right">
+    <div class="top-hud__hud-right">
       <span
-        class="status-chip"
-        :class="`status-${game.gameStatus.value}`"
+        class="top-hud__status-chip"
+        :class="`top-hud__status-chip--${game.gameStatus.value}`"
         :title="gameStatusLabel"
       >
-        <span class="status-dot"></span>
+        <span class="top-hud__status-dot"></span>
         <span>{{ scenarioTimeLabel }}</span>
       </span>
 
       <button
         v-if="game.gameStatus.value === 'ready'"
-        class="btn-start"
+        class="ui-button ui-button--primary top-hud__btn-start"
         type="button"
         @click="game.startScenario"
       >
@@ -42,7 +42,7 @@
       </button>
 
       <button
-        class="icon-btn"
+        class="ui-button top-hud__icon-btn"
         type="button"
         :disabled="!canTogglePause"
         :title="pauseButtonTitle"
@@ -52,10 +52,10 @@
         {{ game.gameStatus.value === 'paused' ? '▶' : '⏸' }}
       </button>
 
-      <div class="popover-anchor">
+      <div class="top-hud__popover-anchor">
         <button
-          class="icon-btn"
-          :class="{ active: openPopover === 'settings' }"
+          class="ui-button top-hud__icon-btn"
+          :class="{ 'top-hud__icon-btn--active': openPopover === 'settings' }"
           type="button"
           title="Камера и параметры"
           aria-label="Камера и параметры"
@@ -64,31 +64,66 @@
           ⚙
         </button>
 
-        <div v-if="openPopover === 'settings'" class="hud-popover">
-          <div class="popover-title">Камера и сцена</div>
-          <div class="meta-row">
+        <div v-if="openPopover === 'settings'" class="ui-panel top-hud__hud-popover">
+          <div class="top-hud__popover-title">Камера и сцена</div>
+          <div class="top-hud__meta-row">
             <span>Камера</span>
             <strong>({{ cameraWorld.x }}, {{ cameraWorld.y }})</strong>
           </div>
-          <div class="meta-row">
+          <div class="top-hud__meta-row">
             <span>Зум</span>
             <strong>{{ game.zoomDisplay.value }}x</strong>
           </div>
-          <div class="meta-row">
+          <div class="top-hud__meta-row">
             <span>Сущностей</span>
             <strong>{{ game.entityCount.value }}</strong>
           </div>
-          <div class="popover-actions">
+          <div class="top-hud__popover-actions">
+            <VictorySettings v-if="game.gameStatus.value === 'ready'" :game="game" />
+            <label>
+              <input
+                type="checkbox"
+                :checked="game.showFog.value"
+                @change="game.toggleFog"
+              />
+              Туман войны
+            </label>
+            <label>
+              Слот
+              <select class="ui-field" v-model.number="saveSlot">
+                <option
+                  v-for="slot in 3"
+                  :key="slot"
+                  :value="slot"
+                >Слот {{ slot }}</option>
+              </select>
+            </label>
             <button
-              class="popover-btn"
+              class="ui-button ui-button--secondary top-hud__popover-btn"
               type="button"
               :disabled="!canTogglePause"
-              @click="game.saveGame"
+              @click="saveToSlot"
             >
-              Сохранить игру
+              Сохранить в слот
             </button>
-            <label class="popover-btn load-game">
-              Загрузить игру
+            <button
+              class="ui-button ui-button--secondary top-hud__popover-btn"
+              type="button"
+              @click="loadFromSlot"
+            >
+              Загрузить из слота
+            </button>
+            <p v-if="storageMessage" role="status">{{ storageMessage }}</p>
+            <button
+              class="ui-button ui-button--secondary top-hud__popover-btn"
+              type="button"
+              :disabled="!canTogglePause"
+              @click="exportGame"
+            >
+              Скачать файл игры
+            </button>
+            <label class="ui-button ui-button--secondary top-hud__popover-btn top-hud__load-game">
+              Загрузить файл игры
               <input
                 type="file"
                 accept=".json,application/json"
@@ -96,17 +131,17 @@
               >
             </label>
             <button
-              class="popover-btn"
+              class="ui-button ui-button--secondary top-hud__popover-btn"
               type="button"
               @click="game.resetCamera"
             >
               Центрировать камеру
             </button>
             <button
-              class="popover-btn"
-              :class="{ pressed: game.looseFormation.value }"
+              class="ui-button ui-button--secondary top-hud__popover-btn"
+              :class="{ 'top-hud__popover-btn--pressed': game.looseFormation.value }"
               type="button"
-              @click="toggleLooseFormation"
+              @click="game.toggleLooseFormation"
             >
               {{ formationLabel }}
             </button>
@@ -114,10 +149,10 @@
         </div>
       </div>
 
-      <div class="popover-anchor">
+      <div class="top-hud__popover-anchor">
         <button
-          class="icon-btn"
-          :class="{ active: openPopover === 'help' }"
+          class="ui-button top-hud__icon-btn"
+          :class="{ 'top-hud__icon-btn--active': openPopover === 'help' }"
           type="button"
           title="Управление и подсказки"
           aria-label="Управление и подсказки"
@@ -126,15 +161,16 @@
           ?
         </button>
 
-        <div v-if="openPopover === 'help'" class="hud-popover help-popover">
-          <div class="popover-title">Управление</div>
-          <ul class="help-list">
+        <div v-if="openPopover === 'help'" class="ui-panel top-hud__hud-popover top-hud__help-popover">
+          <div class="top-hud__popover-title">Управление</div>
+          <ul class="top-hud__help-list">
             <li><strong>ЛКМ / рамка</strong> — выбор юнитов и зданий</li>
             <li><strong>ПКМ по карте</strong> — движение</li>
             <li><strong>ПКМ по врагу / зданию</strong> — атака</li>
             <li><strong>Ctrl + ПКМ</strong> — идти с атакой</li>
             <li><strong>Shift + ПКМ</strong> — очередь приказов</li>
             <li><strong>ПКМ рабочим по ресурсу</strong> — добыча</li>
+            <li><strong>На склад</strong> — досрочно доставить груз</li>
             <li><strong>ПКМ по своей лодке</strong> — посадка</li>
             <li><strong>WASD / колёсико</strong> — камера и масштаб</li>
             <li><strong>Пробел</strong> — пауза / продолжить</li>
@@ -147,9 +183,13 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import VictorySettings from './VictorySettings.vue';
 import type { useRtsGame } from '../../composables/useRtsGame';
-import type { ResourceType } from '../../game/entities/entities';
-import { RESOURCE_NAMES, createResourceStock } from '../../game/resources/resources';
+import {
+  RESOURCE_NAMES,
+  RESOURCE_ICONS,
+  RESOURCE_TYPES,
+} from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
@@ -163,15 +203,6 @@ const togglePopover = (target: 'settings' | 'help') => {
   openPopover.value = openPopover.value === target ? null : target;
 };
 
-const resourceTypes: readonly ResourceType[] = ['wood', 'stone', 'ore', 'gold'];
-
-const resourceIcons: Record<ResourceType, string> = {
-  wood: '🌲',
-  stone: '🪨',
-  ore: '⛏',
-  gold: '🟡',
-};
-
 const statusLabels = {
   ready: 'Ожидание',
   running: 'Игра идёт',
@@ -181,16 +212,8 @@ const statusLabels = {
   draw: 'Ничья',
 } as const;
 
-const playerFaction = computed(() =>
-  props.game.factions.value.find(
-    (faction) => faction.id === props.game.playerFactionId.value,
-  ),
-);
-
-const playerResources = computed(() => {
-  const factionId = props.game.playerFactionId.value;
-  return props.game.nationResourceStocks.value[factionId] ?? createResourceStock();
-});
+const playerFaction = props.game.playerFaction;
+const playerResources = props.game.playerResources;
 
 const cameraWorld = computed(() => props.game.cameraWorld.value);
 
@@ -218,8 +241,21 @@ const formationLabel = computed(() =>
   props.game.looseFormation.value ? 'Строй: рассыпной' : 'Строй: обычный',
 );
 
-const toggleLooseFormation = () => {
-  props.game.looseFormation.value = !props.game.looseFormation.value;
+const saveSlot = ref(1);
+const storageMessage = ref('');
+const saveToSlot = async () => {
+  if (!window.confirm(`Сохранить текущую игру в слот ${saveSlot.value}? Старое сохранение будет заменено.`)) return;
+  await props.game.saveGame(saveSlot.value);
+  storageMessage.value = props.game.gameMessage.value;
+};
+const loadFromSlot = async () => {
+  if (!window.confirm('Заменить текущую игру сохранённой?')) return;
+  await props.game.loadGame(saveSlot.value);
+  storageMessage.value = props.game.gameMessage.value;
+};
+const exportGame = async () => {
+  await props.game.saveGame();
+  storageMessage.value = props.game.gameMessage.value;
 };
 
 const loadGameFile = async (event: Event) => {
@@ -229,10 +265,11 @@ const loadGameFile = async (event: Event) => {
   if (!file) return;
   if (!window.confirm('Заменить текущую игру сохранённой?')) return;
   await props.game.loadGame(file);
+  storageMessage.value = props.game.gameMessage.value;
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .top-hud {
   position: relative;
   z-index: 30;
@@ -240,212 +277,200 @@ const loadGameFile = async (event: Event) => {
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
-  height: 44px;
-  padding: 0 14px;
-  border-bottom: 1px solid #334155;
-  background: #172334;
-  color: #f8fafc;
+  min-height: 44px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-hud);
+  color: var(--ui-text);
   font-size: 13px;
   gap: 12px;
-}
 
-.hud-left,
-.hud-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
+  @media (min-width: 768px) {
+    height: 44px;
+    flex-wrap: nowrap;
+    padding: 0 14px;
+  }
 
-.player-badge {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding-right: 10px;
-  border-right: 1px solid #334155;
-  white-space: nowrap;
-}
+  &__hud-left,
+  &__hud-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
 
-.player-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.2);
-}
+    @media (min-width: 768px) {
+      gap: 10px;
+      flex-wrap: nowrap;
+    }
+  }
 
-.resource-strip {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
+  &__player-badge {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-right: 10px;
+    border-right: 1px solid var(--ui-border-subtle);
+    white-space: nowrap;
+  }
 
-.resource-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #e2e8f0;
-  white-space: nowrap;
-}
+  &__player-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px rgb(248 250 252 / 20%);
+  }
 
-.resource-icon {
-  font-size: 14px;
-}
+  &__resource-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
 
-.status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  border: 1px solid #334155;
-  border-radius: 6px;
-  background: #0f172a;
-  color: #e2e8f0;
-  font-variant-numeric: tabular-nums;
-}
+    @media (min-width: 768px) {
+      gap: 14px;
+      flex-wrap: nowrap;
+    }
+  }
 
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #94a3b8;
-}
+  &__resource-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ui-text-soft);
+    white-space: nowrap;
+  }
 
-.status-running .status-dot {
-  background: #22c55e;
-}
+  &__resource-icon {
+    font-size: 14px;
+  }
 
-.status-paused .status-dot {
-  background: #eab308;
-}
+  &__status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border: 1px solid var(--ui-border-subtle);
+    border-radius: 6px;
+    background: var(--ui-deep);
+    color: var(--ui-text-soft);
+    font-variant-numeric: tabular-nums;
+  }
 
-.status-won .status-dot {
-  background: #4ade80;
-}
+  &__status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ui-text-muted);
+  }
 
-.status-lost .status-dot {
-  background: #ef4444;
-}
+  &__status-chip--running .top-hud__status-dot {
+    background: var(--ui-positive);
+  }
 
-.btn-start {
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid #14b8a6;
-  border-radius: 6px;
-  background: #0f766e;
-  color: #f8fafc;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
+  &__status-chip--paused .top-hud__status-dot {
+    background: var(--ui-warning);
+  }
 
-.btn-start:hover {
-  background: #115e59;
-}
+  &__status-chip--won .top-hud__status-dot {
+    background: var(--ui-success);
+  }
 
-.icon-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid #475569;
-  border-radius: 6px;
-  background: #243449;
-  color: #f8fafc;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
+  &__status-chip--lost .top-hud__status-dot {
+    background: var(--ui-negative);
+  }
 
-.icon-btn:hover:not(:disabled),
-.icon-btn.active {
-  border-color: #93c5fd;
-  background: #334863;
-}
+  &__btn-start,
+  &__icon-btn {
+    height: 28px;
+    border-radius: 6px;
+  }
 
-.icon-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
+  &__btn-start {
+    padding: 0 11px;
+  }
 
-.popover-anchor {
-  position: relative;
-}
+  &__icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    background: #243449;
+    font-weight: 700;
+  }
 
-.hud-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 40;
-  width: 230px;
-  padding: 12px;
-  border: 1px solid #475569;
-  border-radius: 8px;
-  background: rgba(23, 35, 52, 0.97);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  color: #e2e8f0;
-  font-size: 12px;
-}
+  &__icon-btn:hover:not(:disabled),
+  &__icon-btn.top-hud__icon-btn--active {
+    border-color: var(--ui-accent);
+    background: #334863;
+  }
 
-.help-popover {
-  width: 290px;
-}
+  &__popover-anchor {
+    position: relative;
+  }
 
-.popover-title {
-  margin-bottom: 8px;
-  color: #f8fafc;
-  font-weight: 700;
-}
+  &__hud-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 40;
+    width: min(250px, 85vw);
+    max-height: 75vh;
+    overflow-y: auto;
+    padding: 12px;
+    color: var(--ui-text-soft);
+    font-size: 12px;
+  }
 
-.meta-row {
-  display: flex;
-  justify-content: space-between;
-  padding: 3px 0;
-  color: #cbd5e1;
-}
+  &__help-popover {
+    width: min(290px, 85vw);
+  }
 
-.popover-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-}
+  &__popover-title {
+    margin-bottom: 8px;
+    color: var(--ui-text);
+    font-weight: 700;
+  }
 
-.popover-btn {
-  padding: 6px 8px;
-  border: 1px solid #475569;
-  border-radius: 5px;
-  background: #334155;
-  color: #f8fafc;
-  font: inherit;
-  cursor: pointer;
-}
+  &__meta-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    color: var(--ui-text-secondary);
+  }
 
-.popover-btn:hover {
-  border-color: #94a3b8;
-  background: #3e4f66;
-}
+  &__popover-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+  }
 
-.popover-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
+  &__popover-btn {
+    padding: 6px 8px;
+  }
 
-.load-game input {
-  display: none;
-}
+  &__popover-btn:disabled {
+    opacity: 0.5;
+  }
 
-.popover-btn.pressed {
-  border-color: #4ade80;
-  background: #166534;
-}
+  &__load-game input {
+    display: none;
+  }
 
-.help-list {
-  margin: 0;
-  padding-left: 16px;
-  line-height: 1.65;
-  color: #cbd5e1;
-}
+  &__popover-btn.top-hud__popover-btn--pressed {
+    border-color: var(--ui-success);
+    background: var(--ui-success-bg);
+  }
 
-.help-list strong {
-  color: #f8fafc;
+  &__help-list {
+    margin: 0;
+    padding-left: 16px;
+    line-height: 1.65;
+    color: var(--ui-text-secondary);
+  }
+
+  &__help-list strong {
+    color: var(--ui-text);
+  }
 }
 </style>

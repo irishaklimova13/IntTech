@@ -2,7 +2,7 @@
   <div
     ref="viewportRef"
     class="viewport"
-    :class="{ 'sim-paused': game.gameStatus.value === 'paused' || game.isEditing.value }"
+    :class="{ 'viewport--paused': game.gameStatus.value === 'paused' || game.isEditing.value }"
     @mousedown="onMouseDown"
     @mousemove="onMouseMove"
     @mouseup="onMouseUp"
@@ -10,22 +10,22 @@
     @wheel="onWheel"
     @contextmenu.prevent
   >
-    <div class="grid" :style="gridStyle"></div>
+    <div class="viewport__grid" :style="gridStyle"></div>
 
-    <div class="world" :style="worldStyle">
+    <div class="viewport__world" :style="worldStyle">
       <div
         v-for="tile in terrainViews"
         :key="`tile-${tile.x}-${tile.y}`"
-        class="terrain-tile"
-        :class="`fog-${tile.visibility}`"
+        class="viewport__terrain-tile"
+        :class="{ 'viewport__terrain-tile--explored': tile.visibility === TileVisibility.Explored }"
         :style="terrainTileStyle(tile.x, tile.y, tile.color)"
       ></div>
 
       <div
         v-for="decoration in decorViews"
         :key="decoration.id"
-        class="landscape-decor"
-        :class="decoration.kind"
+        class="viewport__landscape-decor"
+        :class="`viewport__landscape-decor--${decoration.kind}`"
         :style="positionStyle(decoration.left, decoration.top)"
       >
         <LandscapeDecor
@@ -37,19 +37,23 @@
       <div
         v-for="resource in resourceViews"
         :key="`resource-${resource.id}`"
-        class="resource-source"
+        class="viewport__resource-source"
         :style="positionStyle(resource.left, resource.top)"
       >
         <span
-          class="resource-icon"
-          :class="`resource-${resource.type}`"
-        >{{ resourceIcons[resource.type] }}</span>
-        <span class="resource-label">{{
+          class="viewport__resource-icon"
+          :class="`viewport__resource-icon--${resource.type}`"
+        >{{ RESOURCE_ICONS[resource.type] }}</span>
+        <span class="viewport__resource-label">{{
           RESOURCE_NAMES[resource.type]
         }}: {{ resource.amount }}</span>
       </div>
 
-      <svg class="paths-layer" width="100%" height="100%">
+      <svg
+        class="viewport__paths-layer"
+        width="100%"
+        height="100%"
+      >
         <g v-for="path in unitPaths" :key="`path-${path.id}`">
           <path
             :d="path.d"
@@ -83,22 +87,22 @@
       <div
         v-for="marker in markerViews"
         :key="`marker-${marker.id}`"
-        class="marker"
+        class="viewport__marker"
         :style="positionStyle(marker.left, marker.top)"
       ></div>
 
       <div
         v-if="buildingPreview"
-        class="building-preview"
-        :class="buildingPreview.valid ? 'valid' : 'invalid'"
+        class="viewport__building-preview"
+        :class="buildingPreview.valid ? 'viewport__building-preview--valid' : 'viewport__building-preview--invalid'"
         :style="buildingPreview.style"
       ></div>
 
       <div
         v-for="visual in combatVisualViews"
         :key="`combat-${visual.id}`"
-        class="combat-visual"
-        :class="visual.kind"
+        class="viewport__combat-visual"
+        :class="`viewport__combat-visual--${visual.kind}`"
         :style="combatVisualStyle(visual)"
       >
         <CombatRemains
@@ -108,7 +112,11 @@
           :seed="visual.id"
           :ultimate="visual.ultimate"
         />
-        <svg v-else class="projectile" aria-hidden="true">
+        <svg
+          v-else
+          class="viewport__projectile"
+          aria-hidden="true"
+        >
           <g :transform="projectileTransform(visual)">
             <path
               d="M-16 0 H2 M-2 -2 L3 0 L-2 2"
@@ -128,7 +136,7 @@
 
       <div
         v-if="rallyView"
-        class="rally-point"
+        class="viewport__rally-point"
         :style="rallyPointStyle"
       >
         <svg viewBox="0 0 28 38" aria-label="Точка сбора">
@@ -141,7 +149,11 @@
             stroke="currentColor"
             stroke-dasharray="2 2"
           />
-          <path d="M10 34 V5" stroke="#e8dcc1" stroke-width="2" />
+          <path
+            d="M10 34 V5"
+            stroke="#e8dcc1"
+            stroke-width="2"
+          />
           <path d="M11 5 L25 9 L11 17 Z" fill="currentColor" />
         </svg>
       </div>
@@ -149,7 +161,7 @@
       <div
         v-for="building in rememberedViews"
         :key="`memory-${building.id}`"
-        class="entity remembered-building"
+        class="viewport__entity viewport__remembered-building"
         :style="positionStyle(building.left, building.top)"
       >
         <HouseSprite
@@ -164,23 +176,19 @@
       <div
         v-for="view in entityViews"
         :key="view.id"
-        class="entity"
+        class="viewport__entity"
         :style="entityStyle(view)"
       >
         <UnitSprite
           v-if="view.ent.kind === 'unit'"
           :color="view.ent.color"
-          :is-moving="view.ent.pose?.moving ?? false"
           :pose="view.ent.pose"
           :weapon="view.ent.weapon"
           :movement-type="view.ent.movementType"
-          :health-ratio="view.ent.hp / view.ent.maxHp"
           :holding="view.ent.stance === 'hold'"
           :is-selected="view.ent.isSelected"
           :hit="(effects[view.id]?.hit ?? 0) > 0"
-          :rest="isResting(view.ent)"
           :strike="(effects[view.id]?.strike ?? 0) > 0"
-          :facing-left="facingLeft(view.id)"
           :facing-direction="facingDirection(view.id)"
           :healing="(effects[view.id]?.healing ?? 0) > 0"
           :ultimate="(effects[view.id]?.ultimate ?? 0) > 0"
@@ -195,16 +203,16 @@
         />
         <span
           v-if="view.ent.kind === 'unit' && view.ent.role === 'worker'"
-          class="entity-role"
+          class="viewport__entity-role"
         >Рабочий</span>
         <span
           v-if="view.ent.kind === 'building' && view.ent.typeId === 'warehouse'"
-          class="entity-role"
+          class="viewport__entity-role"
         >Склад</span>
         <div
           v-if="showHealth(view.ent)"
-          class="health"
-          :class="{ 'building-health': view.ent.kind === 'building' }"
+          class="viewport__health"
+          :class="{ 'viewport__health--building': view.ent.kind === 'building' }"
           :title="`${view.ent.hp} / ${view.ent.maxHp} HP`"
         >
           <div :style="healthStyle(view.ent)"></div>
@@ -212,7 +220,7 @@
       </div>
     </div>
 
-    <div class="selection-box" :style="selectionBoxStyle"></div>
+    <div class="viewport__selection-box" :style="selectionBoxStyle"></div>
   </div>
 </template>
 
@@ -234,7 +242,7 @@ import CombatRemains from '../combat/CombatRemains.vue';
 import HouseSprite from '../entities/HouseSprite.vue';
 import UnitSprite from '../entities/UnitSprite.vue';
 import LandscapeDecor from '../map/LandscapeDecor.vue';
-import { RESOURCE_NAMES } from '../../game/resources/resources';
+import { RESOURCE_NAMES, RESOURCE_ICONS } from '../../game/resources/resources';
 
 type RtsGame = ReturnType<typeof useRtsGame>;
 
@@ -291,7 +299,7 @@ const terrainViews = computed(() => mapTiles.value.map(tile => {
   return {
     ...tile,
     visibility,
-    color: visibility === TileVisibility.Unknown ? '#16191d' : tileColor(tile.x, tile.y),
+    color: visibility === TileVisibility.Unknown ? 'var(--map-unknown)' : tileColor(tile.x, tile.y),
   };
 }));
 
@@ -317,12 +325,6 @@ const positionStyle = (left: number, top: number): CSSProperties => ({
   top: `${top}px`,
 });
 
-const resourceIcons = {
-  wood: '🌲',
-  stone: '🪨',
-  ore: '⛏',
-  gold: '🟡',
-} as const;
 const resourceViews = computed(() => props.game.resourceSources.value
   .filter(resource => resource.amount > 0 &&
     props.game.tileVisibility(resource.x, resource.y) === TileVisibility.Visible)
@@ -457,14 +459,6 @@ const queuedTargets = computed(() => visibleEntities.value
         y: position.top,
       };
     })));
-
-const isResting = (unit: Unit): boolean =>
-  (effects.value[unit.id]?.rest ?? 0) > 0 && unit.path.length === 0;
-
-const facingLeft = (unitId: string): boolean | undefined =>
-  props.game.isAttacking(unitId)
-    ? effects.value[unitId]?.facingLeft
-    : undefined;
 
 const facingDirection = (unitId: string): number | undefined =>
   props.game.isAttacking(unitId)
@@ -614,8 +608,7 @@ let resizeObserver: ResizeObserver | null = null;
 const updateSize = () => {
   const viewport = viewportRef.value;
   if (!viewport) return;
-  viewportW.value = viewport.clientWidth;
-  viewportH.value = viewport.clientHeight;
+  props.game.setViewportSize(viewport.clientWidth, viewport.clientHeight);
 };
 
 onMounted(() => {
@@ -635,236 +628,231 @@ onUnmounted(() => {
 });
 </script>
 
-<style scoped>
-.sim-paused :deep(*),
-.sim-paused :deep(*)::before,
-.sim-paused :deep(*)::after {
-  animation-play-state: paused !important;
-}
-
+<style lang="scss" scoped>
 .viewport {
   position: relative;
   flex: 1;
   overflow: hidden;
-  background: #203d35;
+  background: var(--map-background);
   cursor: crosshair;
   touch-action: none;
+
+  &--paused :deep(*),
+  &--paused :deep(*)::before,
+  &--paused :deep(*)::after {
+    animation-play-state: paused !important;
+  }
+
+  &__grid,
+  &__world {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  &__world {
+    transform-origin: center center;
+    will-change: transform;
+  }
+
+  &__terrain-tile {
+    position: absolute;
+    width: 64px;
+    height: 32px;
+    border: 1px solid rgb(15 23 42 / 45%);
+    box-sizing: border-box;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    transform: translate(-50%, -50%);
+  }
+
+  &__terrain-tile--explored {
+    filter: brightness(var(--map-explored-brightness));
+  }
+
+  &__remembered-building {
+    opacity: 0.55;
+    filter: grayscale(0.8);
+    pointer-events: none;
+  }
+
+  &__landscape-decor {
+    position: absolute;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  &__landscape-decor.viewport__landscape-decor--bridge {
+    z-index: 1;
+  }
+
+  &__landscape-decor.viewport__landscape-decor--tree {
+    z-index: 2;
+  }
+
+  &__resource-source {
+    position: absolute;
+    z-index: 3;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+
+  &__resource-icon {
+    position: absolute;
+    left: -13px;
+    top: -13px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e5e7eb;
+    border-radius: 50%;
+    background: #24352b;
+    font-size: 17px;
+  }
+
+  &__resource-icon--stone {
+    background: #52525b;
+  }
+
+  &__resource-icon--ore {
+    background: #475569;
+  }
+
+  &__resource-icon--gold {
+    background: #854d0e;
+  }
+
+  &__resource-label,
+  &__entity-role {
+    position: absolute;
+    left: 0;
+    top: 14px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    padding: 2px 4px;
+    border-radius: 3px;
+    background: #172033;
+    color: #fff;
+    font-size: 10px;
+    pointer-events: none;
+  }
+
+  &__entity-role {
+    top: 6px;
+  }
+
+  &__paths-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  &__marker {
+    position: absolute;
+    width: 20px;
+    height: 10px;
+    border: 2px solid var(--ui-positive);
+    border-radius: 50%;
+    animation: marker-fade 0.9s ease-out forwards;
+    transform: translate(-50%, -50%);
+  }
+
+  &__building-preview {
+    position: absolute;
+    z-index: 3;
+    box-sizing: border-box;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    opacity: 0.72;
+    transform: translate(-50%, -50%);
+  }
+
+  &__building-preview.viewport__building-preview--valid {
+    outline: 2px solid var(--ui-success-text);
+    background: rgb(34 197 94 / 55%);
+  }
+
+  &__building-preview.viewport__building-preview--invalid {
+    outline: 2px solid var(--ui-danger-text);
+    background: rgb(239 68 68 / 60%);
+  }
+
+  &__combat-visual {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  &__combat-visual.viewport__combat-visual--hit,
+  &__combat-visual.viewport__combat-visual--projectile {
+    z-index: 5;
+  }
+
+  &__combat-visual--projectile,
+  &__projectile {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  &__rally-point {
+    position: absolute;
+    z-index: 3;
+    width: 28px;
+    height: 38px;
+    pointer-events: none;
+    transform: translate(-10px, -34px);
+  }
+
+  &__entity {
+    position: absolute;
+    z-index: 2;
+    width: 0;
+    height: 0;
+  }
+
+  &__health {
+    position: absolute;
+    top: -48px;
+    left: -18px;
+    width: 36px;
+    height: 4px;
+    overflow: hidden;
+    border: 1px solid var(--ui-text-muted);
+    border-radius: 3px;
+    background: #172033;
+  }
+
+  &__health > div {
+    height: 100%;
+  }
+
+  &__health--building {
+    top: -72px;
+  }
+
+  &__selection-box {
+    position: absolute;
+    z-index: 100;
+    border: 1px solid var(--ui-selection);
+    background-color: rgb(59 130 246 / 25%);
+    pointer-events: none;
+  }
 }
 
-.grid,
-.world {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.world {
-  transform-origin: center center;
-  will-change: transform;
-}
-
-.terrain-tile {
-  position: absolute;
-  width: 64px;
-  height: 32px;
-  border: 1px solid rgba(15, 23, 42, 0.45);
-  box-sizing: border-box;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  transform: translate(-50%, -50%);
-}
-
-.fog-1 {
-  filter: brightness(0.45);
-}
-
-.remembered-building {
-  opacity: 0.55;
-  filter: grayscale(0.8);
-  pointer-events: none;
-}
-
-.terrain-land {
-  background: #54744c;
-}
-
-.terrain-water {
-  background: #397e7e;
-}
-
-.landscape-decor {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.landscape-decor.bridge {
-  z-index: 1;
-}
-
-.landscape-decor.tree {
-  z-index: 2;
-}
-
-.resource-source {
-  position: absolute;
-  z-index: 3;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.resource-icon {
-  position: absolute;
-  left: -13px;
-  top: -13px;
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #e5e7eb;
-  border-radius: 50%;
-  background: #24352b;
-  font-size: 17px;
-}
-
-.resource-stone {
-  background: #52525b;
-}
-
-.resource-ore {
-  background: #475569;
-}
-
-.resource-gold {
-  background: #854d0e;
-}
-
-.resource-label,
-.entity-role {
-  position: absolute;
-  left: 0;
-  top: 14px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  padding: 2px 4px;
-  border-radius: 3px;
-  background: #172033;
-  color: #fff;
-  font-size: 10px;
-  pointer-events: none;
-}
-.entity-role {
-  top: 6px;
-}
-
-.paths-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.marker {
-  position: absolute;
-  width: 20px;
-  height: 10px;
-  border: 2px solid #22c55e;
-  border-radius: 50%;
-  animation: markerFade 0.9s ease-out forwards;
-  transform: translate(-50%, -50%);
-}
-
-@keyframes markerFade {
+@keyframes marker-fade {
   from {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
   }
+
   to {
     opacity: 0;
     transform: translate(-50%, -50%) scale(2.6);
   }
-}
-
-.building-preview {
-  position: absolute;
-  z-index: 3;
-  box-sizing: border-box;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  opacity: 0.72;
-  transform: translate(-50%, -50%);
-}
-
-.building-preview.valid {
-  outline: 2px solid #86efac;
-  background: rgba(34, 197, 94, 0.55);
-}
-
-.building-preview.invalid {
-  outline: 2px solid #fca5a5;
-  background: rgba(239, 68, 68, 0.6);
-}
-
-.combat-visual {
-  position: absolute;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.combat-visual.hit,
-.combat-visual.projectile {
-  z-index: 5;
-}
-
-.projectile {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.rally-point {
-  position: absolute;
-  z-index: 3;
-  width: 28px;
-  height: 38px;
-  pointer-events: none;
-  transform: translate(-10px, -34px);
-}
-
-.entity {
-  position: absolute;
-  z-index: 2;
-  width: 0;
-  height: 0;
-}
-
-.health {
-  position: absolute;
-  top: -48px;
-  left: -18px;
-  width: 36px;
-  height: 4px;
-  overflow: hidden;
-  border: 1px solid #94a3b8;
-  border-radius: 3px;
-  background: #172033;
-}
-
-.health > div {
-  height: 100%;
-}
-
-.building-health {
-  top: -72px;
-}
-
-.selection-box {
-  position: absolute;
-  z-index: 100;
-  border: 1px solid #3b82f6;
-  background-color: rgba(59, 130, 246, 0.25);
-  pointer-events: none;
 }
 </style>

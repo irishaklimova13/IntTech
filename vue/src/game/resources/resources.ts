@@ -20,6 +20,14 @@ export const RESOURCE_NAMES: Readonly<Record<ResourceType, string>> = {
   gold: 'Золото',
 };
 
+export const RESOURCE_TYPES: readonly ResourceType[] = Object.keys(RESOURCE_NAMES) as ResourceType[];
+export const RESOURCE_ICONS: Readonly<Record<ResourceType, string>> = {
+  wood: '🌲',
+  stone: '🪨',
+  ore: '⛏',
+  gold: '🟡',
+};
+
 export const createResourceStock = (): ResourceStock => ({
   wood: 0,
   stone: 0,

@@ -48,7 +48,7 @@ import {
 
 import { findPath } from '../movement/pathfinding';
 import { updateUnitPose } from '../presentation/unitPresentation';
-import { assignGathering, cancelGathering, updateGathering } from '../resources/gathering';
+import { assignGathering, cancelGathering, deliverGatheredResources, updateGathering } from '../resources/gathering';
 import {
   addNationResource,
   type ResourceSource,
@@ -69,7 +69,6 @@ interface FrameResources {
   reportDiplomacy?: (message: string) => void;
   factionIds?: ReadonlySet<FactionId>;
   playerFactionId?: FactionId;
-  completedMarketExchanges?: string[];
   diplomacy?: CombatDiplomacy;
   canSeeTarget?: TargetVisibility;
   autoCombat?: boolean;
@@ -88,7 +87,7 @@ interface MovementStep extends Position {
 
 const UNIT_SEPARATION = 0.8;
 const EPSILON = 0.0001;
-const MAX_FRAME_DELTA = 0.1;
+export const MAX_FRAME_DELTA = 0.1;
 
 const DETOUR_ANGLES = [
   Math.PI / 4,
@@ -800,10 +799,7 @@ const applyEvents = (
         break;
       }
       case 'MARKET_EXCHANGE_REQUESTED': {
-        if (
-          !resources?.completedMarketExchanges ||
-          resources.playerFactionId === undefined
-        ) {
+        if (resources?.playerFactionId === undefined) {
           break;
         }
 
@@ -813,7 +809,6 @@ const applyEvents = (
           resources.stocks,
           event.factionId,
           event.factionId === resources.playerFactionId,
-          resources.completedMarketExchanges,
         );
         resources.report?.(message || 'Обмен выполнен.');
         break;
@@ -856,6 +851,11 @@ const applyEvents = (
             resources.sources.splice(index, 1);
           }
         }
+        break;
+      }
+      case 'DELIVER_RESOURCES_REQUESTED': {
+        const unit = findUnit(entities, event.entityId);
+        if (unit) deliverGatheredResources(unit);
         break;
       }
       case 'GATHER_REQUESTED': {

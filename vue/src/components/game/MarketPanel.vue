@@ -1,35 +1,58 @@
 <template>
   <section class="market-panel" aria-label="Обмен ресурсов">
-    <div class="market-fields">
+    <div class="market-panel__market-fields">
       <label>
         Отдаю
-        <select v-model="from">
-          <option v-for="(name, type) in RESOURCE_NAMES" :key="type" :value="type">
+        <select class="ui-field" v-model="from">
+          <option
+            v-for="(name, type) in RESOURCE_NAMES"
+            :key="type"
+            :value="type"
+          >
             {{ name }}
           </option>
         </select>
       </label>
       <label>
         Получаю
-        <select v-model="to">
-          <option v-for="(name, type) in RESOURCE_NAMES" :key="type" :value="type">
+        <select class="ui-field" v-model="to">
+          <option
+            v-for="(name, type) in RESOURCE_NAMES"
+            :key="type"
+            :value="type"
+          >
             {{ name }}
           </option>
         </select>
       </label>
       <label>
         Количество
-        <input v-model.number="amount" type="number" min="1" step="1" />
+        <input
+          class="ui-field"
+          v-model.number="amount"
+          type="number"
+          min="1"
+          step="1"
+        />
       </label>
-      <button type="button" :disabled="Boolean(error)" @click="confirmExchange">
+      <button
+        class="ui-button"
+        type="button"
+        :disabled="Boolean(error)"
+        @click="confirmExchange"
+      >
         Обменять
       </button>
     </div>
-    <div class="market-details">
+    <div class="market-panel__market-details">
       Курс: 1:{{ MARKET_RATES[from][to] }} · Комиссия: {{ MARKET_COMMISSION * 100 }}% ·
       Получите: {{ received }}
     </div>
-    <div v-if="message || error" class="market-message" role="status">
+    <div
+      v-if="message || error"
+      class="market-panel__market-message"
+      role="status"
+    >
       {{ message || error }}
     </div>
   </section>
@@ -57,7 +80,6 @@ const amount = ref<number | string>('');
 const message = ref('');
 
 const exchange = computed(() => ({
-  id: 'preview',
   marketId: props.marketId,
   from: from.value,
   to: to.value,
@@ -82,13 +104,11 @@ watch([from, to, amount, () => props.marketId], () => { message.value = ''; }, {
   flush: 'sync',
 });
 
-const confirmExchange = () => {
+const confirmExchange = async () => {
   if (error.value) {
     return;
   }
-  const result = props.game.exchangeAtMarket({
-    ...exchange.value,
-  });
+  const result = await props.game.exchangeAtMarket(exchange.value);
   if (result) {
     message.value = result;
     return;
@@ -98,61 +118,63 @@ const confirmExchange = () => {
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .market-panel {
-  min-width: 360px;
+  min-width: 0;
+  max-width: 100%;
   padding: 6px 8px;
-  border: 1px solid #475569;
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
-  background: #1e293b;
+  background: var(--ui-surface);
   font-size: 11px;
-}
 
-.market-fields {
-  display: flex;
-  align-items: end;
-  gap: 6px;
+  @media (min-width: 768px) {
+    min-width: 360px;
+  }
+
+  &__market-fields {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  &__market-details,
+  &__market-message {
+    margin-top: 4px;
+  }
+
+  &__market-details {
+    color: var(--ui-text-secondary);
+  }
+
+  &__market-message {
+    color: #fcd34d;
+  }
 }
 
 label {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  color: #cbd5e1;
+  color: var(--ui-text-secondary);
 }
 
-select, input, button {
+.ui-field, .ui-button {
   height: 27px;
-  border: 1px solid #475569;
   border-radius: 4px;
-  background: #2b3d54;
-  color: #f8fafc;
-  font: inherit;
+  background: var(--ui-control);
 }
 
 input {
   width: 75px;
 }
 
-button {
+.ui-button {
   padding: 0 8px;
-  cursor: pointer;
 }
 
-button:disabled {
-  cursor: not-allowed;
+.ui-button:disabled {
   opacity: 0.5;
-}
-
-.market-details, .market-message {
-  margin-top: 4px;
-}
-
-.market-details {
-  color: #cbd5e1;
-}
-
-.market-message {
-  color: #fcd34d;
 }
 </style>
